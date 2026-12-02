@@ -706,6 +706,13 @@ function renderSources() {
 function renderSourceHealth() {
   const page = $("#page-knowledge");
   if (!page) return;
+  if (!$("#tongxin-demo-entry")) {
+    const demoEntry = document.createElement("div");
+    demoEntry.className = "panel demo-entry";
+    demoEntry.id = "tongxin-demo-entry";
+    demoEntry.innerHTML = `<div class="panel-header"><div><h2>Tongxin Public Profile demo</h2><p>This public profile source is stored in an isolated demo workspace, not your default workspace.</p></div><span class="badge live">Public</span></div><div class="demo-entry-actions"><a class="primary-button compact" href="/?demo=tongxin-profile#chat">Open Tongxin Assistant →</a><a class="secondary-button compact" href="/?demo=tongxin-profile#knowledge">Open Demo Workspace</a></div>`;
+    page.appendChild(demoEntry);
+  }
   let panel = $("#context-health");
   if (!panel) {
     panel = document.createElement("div");
@@ -815,6 +822,13 @@ function renderGeneratedBots() {
   const grid = $(".bot-grid");
   if (!grid) return;
   $$("[data-generated-bot]", grid).forEach((card) => card.remove());
+  if (!$("[data-public-demo]", grid)) {
+    const demo = document.createElement("article");
+    demo.className = "bot-card public-demo";
+    demo.dataset.publicDemo = "tongxin-profile";
+    demo.innerHTML = `<div class="bot-card-top"><div class="bot-avatar" aria-hidden="true">in</div><span class="badge live">Public demo</span></div><h2>Tongxin Public Profile Assistant</h2><p>A share-safe assistant using Tongxin's LinkedIn URL, verified public GitHub signals, and clear evidence boundaries.</p><div class="bot-card-meta"><span>1 public source</span><span>Balanced retrieval</span><span>Isolated workspace</span></div><div class="bot-card-actions"><a class="primary-button compact" href="/?demo=tongxin-profile#chat">Open demo →</a><a class="secondary-button compact" href="/?demo=tongxin-profile#knowledge">View source</a></div>`;
+    grid.prepend(demo);
+  }
   state.bots.forEach((bot) => {
     const card = document.createElement("article");
     card.className = "bot-card generated";

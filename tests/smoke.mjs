@@ -123,5 +123,6 @@ assert.ok(app.includes("function sourceStorageKey"), "Missing workspace source n
 assert.ok(app.includes("data-delete-workspace"), "Missing workspace deletion control");
 assert.ok(app.includes("workspace-rename-form"), "Missing workspace rename control");
 assert.ok(app.includes("loadDemoWorkspace"), "Missing public demo workspace loader");
+assert.ok(app.includes("data-public-demo"), "Missing visible public demo entry");
 
 console.log(`Smoke checks passed: ${requiredRoutes.length} routes, 5 interactive systems, responsive layout.`);
