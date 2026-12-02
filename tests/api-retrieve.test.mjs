@@ -41,6 +41,13 @@ const ranked = retrieveEvidence("remote work policy", [
 assert.equal(ranked.evidenceSource, "remote-policy.txt");
 assert.ok(ranked.trace.queryTerms.includes("remote"));
 
+const deduplicated = retrieveEvidence("remote work policy", [{
+  name: "duplicate.txt",
+  content: "The remote work policy allows Friday work. The remote work policy allows Friday work."
+}], { profile: "recall", topK: 24 });
+assert.equal(deduplicated.trace.retainedEvidence, 1);
+assert.equal(deduplicated.trace.duplicatesSuppressed, true);
+
 function responseMock() {
   return {
     statusCode: 0,

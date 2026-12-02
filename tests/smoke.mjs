@@ -97,6 +97,8 @@ assert.ok(app.includes("remote.text || remote.answer"), "Missing API response ma
 assert.ok(app.includes("retrievalTrace.retainedEvidence"), "Missing live retrieval trace rendering");
 assert.ok(api.includes("traceId"), "Missing server trace ID");
 assert.ok(api.includes("wantsReport"), "Missing report-mode retrieval");
+assert.ok(api.includes("CONCEPT_LOOKUP"), "Missing concept synonym expansion");
+assert.ok(api.includes("duplicatesSuppressed"), "Missing duplicate evidence suppression");
 assert.ok(app.includes('className = "trace-id"'), "Missing trace ID rendering");
 const handleQuestionSource = app.slice(app.indexOf("async function handleQuestion"), app.indexOf("function setProfile"));
 assert.ok(handleQuestionSource.indexOf("appendChild(loading)") < handleQuestionSource.indexOf("await requestServerAnswer"), "Loading state must render before retrieval");

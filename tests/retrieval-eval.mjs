@@ -20,6 +20,7 @@ const cases = [
   { question: "What happens before inviting teammates?", profile: "balanced", expected: "onboarding-guide.txt" },
   { question: "What did interview participants want?", profile: "recall", expected: "research-notes.txt" },
   { question: "When do annual subscriptions renew?", profile: "balanced", expected: "account-handbook.txt" },
+  { question: "What does WFH allow?", profile: "balanced", expected: "remote-policy.txt" },
   { question: "What is the office seating policy?", profile: "precision", expected: null },
   { question: "What is the legal hold period?", profile: "precision", expected: null }
 ];

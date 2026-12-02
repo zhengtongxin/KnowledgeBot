@@ -8,6 +8,27 @@ const STOP_WORDS = new Set([
   "this", "those", "through", "under", "until", "very", "was", "were", "what",
   "when", "where", "which", "while", "who", "will", "with", "would", "you", "your"
 ]);
+const CONCEPT_VARIANTS = {
+  remote: ["remotely", "wfh", "telework"],
+  refund: ["return", "reimburse", "reimbursement"],
+  secure: ["security", "securely", "protect"],
+  encryption: ["encrypt", "encrypted", "tls", "aes"],
+  cost: ["price", "pricing", "charge", "fee"],
+  customer: ["client", "account", "user"],
+  support: ["help", "ticket", "service"],
+  onboarding: ["setup", "getting-started", "introduction"],
+  renewal: ["renew", "subscription", "anniversary"],
+  policy: ["rule", "guideline", "standard"]
+};
+const CONCEPT_LOOKUP = Object.entries(CONCEPT_VARIANTS).reduce((lookup, [canonical, variants]) => {
+  lookup[canonical] = canonical;
+  variants.forEach((variant) => { lookup[stemToken(variant)] = canonical; });
+  return lookup;
+}, {});
+
+function canonicalConcept(term) {
+  return CONCEPT_LOOKUP[term] || term;
+}
 
 function termsFor(question) {
   return [...new Set(
@@ -38,10 +59,20 @@ function documentFrequencies(sources, terms) {
   sources.forEach((source) => {
     const tokens = new Set(tokensFor(String(source?.content || "")));
     terms.forEach((term) => {
-      if (tokens.has(term)) frequencies.set(term, frequencies.get(term) + 1);
+      const canonical = canonicalConcept(term);
+      const variants = [canonical, ...(CONCEPT_VARIANTS[canonical] || []).map(stemToken)];
+      if (variants.some((variant) => tokens.has(variant))) frequencies.set(term, frequencies.get(term) + 1);
     });
   });
   return frequencies;
+}
+
+function conceptOccurrences(tokens, term) {
+  const canonical = canonicalConcept(term);
+  const primary = countOccurrences(tokens, canonical);
+  const expanded = (CONCEPT_VARIANTS[canonical] || []).map(stemToken)
+    .reduce((count, variant) => count + countOccurrences(tokens, variant), 0);
+  return primary + expanded * 0.72;
 }
 
 function phraseBonus(question, sentence) {
@@ -69,19 +100,28 @@ function retrieveEvidence(question, sources, options = {}) {
   const frequencies = documentFrequencies(sources, terms);
   const documentCount = Math.max(sources.length, 1);
   const normalizedQuestion = question.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const seenSentences = new Set();
+  let duplicatesSuppressed = 0;
 
   for (const source of sources) {
     if (!source || typeof source.content !== "string") continue;
     const sourceName = String(source.name || "Untitled source").slice(0, 160);
     for (const sentence of sentencesFor(source.content)) {
+      const signature = sentence.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+      if (seenSentences.has(signature)) {
+        duplicatesSuppressed += 1;
+        continue;
+      }
+      seenSentences.add(signature);
       const tokens = tokensFor(sentence);
       const tokenSet = new Set(tokens);
       let rawScore = 0;
       for (const term of terms) {
-        if (!tokenSet.has(term)) continue;
+        const occurrences = conceptOccurrences(tokens, term);
+        if (!occurrences) continue;
         const documentFrequency = frequencies.get(term) || 1;
         const inverseDocumentFrequency = Math.log((documentCount + 1) / (documentFrequency + 1)) + 1;
-        rawScore += Math.min(countOccurrences(tokens, term), 3) * inverseDocumentFrequency * (term.length > 6 ? 1.15 : 1);
+        rawScore += Math.min(occurrences, 3) * inverseDocumentFrequency * (term.length > 6 ? 1.15 : 1);
       }
       rawScore += phraseBonus(normalizedQuestion, sentence);
       if (sourceName.toLowerCase().includes(normalizedQuestion)) rawScore += 1;
@@ -122,6 +162,13 @@ function retrieveEvidence(question, sources, options = {}) {
       topScore: Number((best?.score || 0).toFixed(3)),
       rawTopScore: Number((best?.rawScore || 0).toFixed(3)),
       queryTerms: terms,
+      expandedConcepts: terms.filter((term) => CONCEPT_VARIANTS[canonicalConcept(term)]).map((term) => ({
+        term,
+        canonical: canonicalConcept(term),
+        variants: CONCEPT_VARIANTS[canonicalConcept(term)]
+      })),
+      duplicatesSuppressed: duplicatesSuppressed > 0,
+      duplicateCount: duplicatesSuppressed,
       ranking: "tf-idf+phrase+length-normalized"
     }
   };
