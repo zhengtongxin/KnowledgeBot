@@ -688,6 +688,19 @@ function updateUploadLimits() {
   if (hint) hint.textContent = "Text formats are read locally · 25MB prototype limit · first 200K characters indexed";
 }
 
+async function updateStorageUsage(target) {
+  if (!target) return;
+  try {
+    const estimate = await navigator.storage?.estimate?.();
+    const usedMb = (estimate?.usage || 0) / (1024 * 1024);
+    const quotaMb = (estimate?.quota || 0) / (1024 * 1024);
+    const format = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+    target.textContent = `Local storage: ${format.format(usedMb)} MB used of ${format.format(quotaMb)} MB available`;
+  } catch {
+    target.textContent = "Local storage usage unavailable";
+  }
+}
+
 function openSearch() {
   if ($("#search-backdrop")) return;
   const backdrop = document.createElement("div");
@@ -790,6 +803,12 @@ function openSettings() {
   settingsForm.appendChild(serverLabel);
   $("#setting-server-retrieval", backdrop).checked = state.settings.serverRetrieval !== false;
   updateFormMetadata();
+  const storageUsage = document.createElement("div");
+  storageUsage.className = "storage-usage";
+  storageUsage.id = "storage-usage";
+  storageUsage.textContent = "Calculating local storage usage…";
+  settingsForm.appendChild(storageUsage);
+  updateStorageUsage(storageUsage);
   const importInput = $("#workspace-import", backdrop);
   backdrop.addEventListener("click", (event) => {
     if (event.target === backdrop || event.target.closest("[data-close-settings]")) backdrop.remove();
