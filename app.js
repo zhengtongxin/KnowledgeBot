@@ -21,9 +21,12 @@ Ingest PDFs, websites, databases, tickets, APIs, images, and audio. Run extract 
 Answer questions only. Preserve evidence IDs, confidence, timings, token usage, and model calls in an internal trace. Abstain when evidence is weak. Isolate tenants with RLS, RBAC, encryption, deletion, export, and audit logs. Evaluate recall, precision, correctness, groundedness, latency, and cost.`;
 
 const STORAGE_KEY = "knowledgebot-studio-state-v1";
+const WORKSPACE_INDEX_KEY = "knowledgebot-workspaces-v1";
 const DATABASE_NAME = "knowledgebot-studio";
 const SOURCE_STORE = "source-content";
 const state = {
+  workspaceId: "default",
+  workspaceName: "Acme Research",
   route: "overview",
   profile: "balanced",
   toastTimer: null,
@@ -42,6 +45,45 @@ const state = {
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>\"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[character]));
+
+function workspaceStateKey(workspaceId = state.workspaceId) {
+  return workspaceId === "default" ? STORAGE_KEY : `knowledgebot-workspace-${workspaceId}-v1`;
+}
+
+function sourceStorageKey(sourceId) {
+  return state.workspaceId === "default" ? String(sourceId) : `${state.workspaceId}:${sourceId}`;
+}
+
+function readWorkspaceIndex() {
+  try {
+    const index = JSON.parse(localStorage.getItem(WORKSPACE_INDEX_KEY) || "{}");
+    if (!index.workspaces?.default) {
+      return {
+        activeWorkspaceId: "default",
+        workspaces: { default: { id: "default", name: "Acme Research", stateKey: STORAGE_KEY } }
+      };
+    }
+    return index;
+  } catch {
+    return {
+      activeWorkspaceId: "default",
+      workspaces: { default: { id: "default", name: "Acme Research", stateKey: STORAGE_KEY } }
+    };
+  }
+}
+
+function writeWorkspaceIndex(index) {
+  localStorage.setItem(WORKSPACE_INDEX_KEY, JSON.stringify(index));
+}
+
+function initializeWorkspace() {
+  const index = readWorkspaceIndex();
+  const activeId = index.activeWorkspaceId && index.workspaces[index.activeWorkspaceId] ? index.activeWorkspaceId : "default";
+  index.activeWorkspaceId = activeId;
+  writeWorkspaceIndex(index);
+  state.workspaceId = activeId;
+  state.workspaceName = index.workspaces[activeId]?.name || "Acme Research";
+}
 
 function openDatabase() {
   return new Promise((resolve, reject) => {
@@ -63,7 +105,7 @@ async function saveSourceContent(source) {
   const database = await openDatabase();
   await new Promise((resolve, reject) => {
     const transaction = database.transaction(SOURCE_STORE, "readwrite");
-    transaction.objectStore(SOURCE_STORE).put(source.content, source.id);
+    transaction.objectStore(SOURCE_STORE).put(source.content, sourceStorageKey(source.id));
     transaction.oncomplete = resolve;
     transaction.onerror = () => reject(transaction.error);
     transaction.onabort = () => reject(transaction.error);
@@ -93,7 +135,8 @@ async function hydrateSourceContents() {
     });
     database.close();
     state.sources.forEach((source) => {
-      if (!source.content && entries.has(source.id)) source.content = entries.get(source.id);
+      const key = sourceStorageKey(source.id);
+      if (!source.content && (entries.has(key) || entries.has(source.id))) source.content = entries.get(key) ?? entries.get(source.id);
     });
   } catch {
     state.databaseAvailable = false;
@@ -105,7 +148,8 @@ async function deleteSourceContent(sourceId) {
     const database = await openDatabase();
     await new Promise((resolve, reject) => {
       const transaction = database.transaction(SOURCE_STORE, "readwrite");
-      transaction.objectStore(SOURCE_STORE).delete(sourceId);
+      transaction.objectStore(SOURCE_STORE).delete(sourceStorageKey(sourceId));
+      transaction.objectStore(SOURCE_STORE).delete(String(sourceId));
       transaction.oncomplete = resolve;
       transaction.onerror = () => reject(transaction.error);
     });
@@ -120,7 +164,11 @@ async function clearSourceContents() {
     const database = await openDatabase();
     await new Promise((resolve, reject) => {
       const transaction = database.transaction(SOURCE_STORE, "readwrite");
-      transaction.objectStore(SOURCE_STORE).clear();
+      const store = transaction.objectStore(SOURCE_STORE);
+      state.sources.forEach((source) => {
+        store.delete(sourceStorageKey(source.id));
+        store.delete(String(source.id));
+      });
       transaction.oncomplete = resolve;
       transaction.onerror = () => reject(transaction.error);
     });
@@ -162,8 +210,9 @@ function saveState() {
     sourceCount: state.sourceCount,
     settings: state.settings
   };
+  const storageKey = workspaceStateKey();
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+    localStorage.setItem(storageKey, JSON.stringify(snapshot));
   } catch {
     const compact = {
       ...snapshot,
@@ -173,12 +222,20 @@ function saveState() {
       }))
     };
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(compact));
+      localStorage.setItem(storageKey, JSON.stringify(compact));
     } catch {
       const lightweight = { ...snapshot, sources: state.sources.map(({ content, ...source }) => source) };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(lightweight));
+      localStorage.setItem(storageKey, JSON.stringify(lightweight));
     }
   }
+  const index = readWorkspaceIndex();
+  index.activeWorkspaceId = state.workspaceId;
+  index.workspaces[state.workspaceId] = {
+    id: state.workspaceId,
+    name: state.workspaceName,
+    stateKey: storageKey
+  };
+  writeWorkspaceIndex(index);
 }
 
 function normalizeMessages(messages) {
@@ -261,7 +318,7 @@ function normalizeWorkspaceBackup(imported) {
 
 function loadState() {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+    const saved = JSON.parse(localStorage.getItem(workspaceStateKey()) || "{}");
     state.profile = saved.profile || "balanced";
     state.sources = Array.isArray(saved.sources) ? saved.sources : [];
     state.sources.forEach((source) => {
@@ -329,7 +386,7 @@ function enhanceStaticAccessibility() {
   });
   $(".brand")?.setAttribute("translate", "no");
   const workspaceSwitcher = $(".workspace-switcher");
-  if (workspaceSwitcher) workspaceSwitcher.setAttribute("aria-label", "Switch workspace: Acme Research");
+  if (workspaceSwitcher) workspaceSwitcher.setAttribute("aria-label", `Switch workspace: ${state.workspaceName}`);
   const mainDialog = $("#modal-backdrop .modal");
   if (mainDialog) {
     mainDialog.setAttribute("role", "dialog");
@@ -471,6 +528,62 @@ function confirmDestructive(title, copy, confirmLabel, onConfirm) {
       backdrop.remove();
       onConfirm();
     }
+  });
+}
+
+function renderWorkspaceIdentity() {
+  const name = $(".workspace-switcher b");
+  if (name) name.textContent = state.workspaceName;
+  const crumb = $(".breadcrumbs span");
+  if (crumb) crumb.textContent = state.workspaceName;
+  const avatar = $(".workspace-avatar");
+  if (avatar) avatar.textContent = state.workspaceName.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase();
+}
+
+function switchWorkspace(workspaceId) {
+  const index = readWorkspaceIndex();
+  if (!index.workspaces[workspaceId]) return;
+  saveState();
+  index.activeWorkspaceId = workspaceId;
+  writeWorkspaceIndex(index);
+  window.location.reload();
+}
+
+function openWorkspaceSwitcher() {
+  if ($("#workspace-backdrop")) return;
+  const index = readWorkspaceIndex();
+  const backdrop = document.createElement("div");
+  backdrop.className = "confirm-backdrop";
+  backdrop.id = "workspace-backdrop";
+  backdrop.innerHTML = `<div class="modal workspace-modal" role="dialog" aria-modal="true" aria-labelledby="workspace-title"><button class="modal-close" data-close-workspace>×</button><div class="eyebrow">Workspace</div><h2 id="workspace-title">Switch workspace</h2><p>Each workspace keeps separate sources, chatbots, memory and evaluation feedback.</p><div id="workspace-list" class="workspace-list"></div><form id="workspace-create-form" class="workspace-create-form"><input id="workspace-new-name" name="workspaceName" placeholder="New workspace name…" autocomplete="off" required /><button class="primary-button compact" type="submit">Create workspace</button></form></div>`;
+  document.body.appendChild(backdrop);
+  trapFocus(backdrop);
+  const list = $("#workspace-list", backdrop);
+  Object.values(index.workspaces).forEach((workspace) => {
+    const button = document.createElement("button");
+    button.className = `workspace-option${workspace.id === state.workspaceId ? " selected" : ""}`;
+    button.dataset.workspaceSelect = workspace.id;
+    button.innerHTML = `<span class="workspace-option-icon">${escapeHtml(workspace.name.slice(0, 2).toUpperCase())}</span><span><b>${escapeHtml(workspace.name)}</b><small>${workspace.id === state.workspaceId ? "Current workspace" : "Switch and reload"}</small></span><span>${workspace.id === state.workspaceId ? "✓" : "→"}</span>`;
+    list.appendChild(button);
+  });
+  backdrop.addEventListener("click", (event) => {
+    if (event.target === backdrop || event.target.closest("[data-close-workspace]")) backdrop.remove();
+    const select = event.target.closest("[data-workspace-select]");
+    if (select) {
+      backdrop.remove();
+      switchWorkspace(select.dataset.workspaceSelect);
+    }
+  });
+  $("#workspace-create-form", backdrop).addEventListener("submit", (event) => {
+    event.preventDefault();
+    const name = $("#workspace-new-name", backdrop).value.trim().slice(0, 80);
+    if (!name) return;
+    saveState();
+    const id = `workspace-${Date.now().toString(36)}`;
+    index.workspaces[id] = { id, name, stateKey: workspaceStateKey(id) };
+    index.activeWorkspaceId = id;
+    writeWorkspaceIndex(index);
+    window.location.reload();
   });
 }
 
@@ -1180,7 +1293,7 @@ function openSettings() {
         "This permanently removes uploaded sources, chat history, and saved retrieval settings from this browser.",
         "Clear Everything",
         () => {
-          localStorage.removeItem(STORAGE_KEY);
+          localStorage.removeItem(workspaceStateKey());
           clearSourceContents().finally(() => window.location.reload());
         }
       );
@@ -1249,7 +1362,7 @@ function downloadFile(filename, content, type) {
 function exportReport() {
   const report = {
     generatedAt: new Date().toISOString(),
-    workspace: "Acme Research",
+    workspace: state.workspaceName,
     overallScore: 91.4,
     metrics: { recall: 88.2, precision: 93.1, correctness: 90.6, groundedness: 91.4 },
     qualityBySource: {
@@ -1309,6 +1422,7 @@ function addAccessibilityEnhancements() {
 }
 
 function setupInteractions() {
+  $(".workspace-switcher").addEventListener("click", openWorkspaceSwitcher);
   $$("[data-route]").forEach((element) => element.addEventListener("click", (event) => {
     if (element.tagName === "A") event.preventDefault();
     navigate(element.dataset.route);
@@ -1488,12 +1602,14 @@ function setupInteractions() {
 }
 
 async function initialize() {
+  initializeWorkspace();
   loadState();
   await hydrateSourceContents();
   addFDEPlaybookDocs();
   upgradeRouteLinks();
   $("#prompt-code").textContent = implementationPrompt;
   setProfile(state.profile, false, false);
+  renderWorkspaceIdentity();
   renderSources();
   renderSourceHealth();
   updateSuggestions();

@@ -50,7 +50,7 @@ assert.ok(app.includes("confirmDestructive"), "Missing destructive confirmation"
 assert.ok(app.includes('showToast(`${source?.name || "Source"} deleted locally`, "Undo"'), "Missing source delete undo");
 assert.ok(app.includes('pipeline.setAttribute("aria-label"'), "Missing pipeline keyboard label");
 assert.ok(app.includes('pipeline.setAttribute("role", "region")'), "Missing pipeline region role");
-assert.ok(app.includes("Switch workspace: Acme Research"), "Missing workspace switcher name");
+assert.ok(app.includes("Switch workspace: ${state.workspaceName}"), "Missing workspace switcher name");
 assert.ok(app.includes('architectureMap.setAttribute("role", "region")'), "Missing architecture map keyboard access");
 assert.ok(app.includes("function setDocumentTab"), "Missing deep-linked documentation tabs");
 assert.ok(app.includes("function syncSourceFilter"), "Missing URL-synced source filtering");
@@ -118,5 +118,7 @@ assert.ok(app.includes("function openSourceContextEditor"), "Missing provenance 
 assert.ok(app.includes("const escapeHtml"), "Missing user content escaping");
 assert.ok(app.includes("goldenCases"), "Missing golden evaluation feedback loop");
 assert.ok(app.includes("messagesByBot: { ...state.messagesByBot"), "Missing memory-aware workspace backup");
+assert.ok(app.includes("function openWorkspaceSwitcher"), "Missing workspace switcher");
+assert.ok(app.includes("function sourceStorageKey"), "Missing workspace source namespace");
 
 console.log(`Smoke checks passed: ${requiredRoutes.length} routes, 5 interactive systems, responsive layout.`);

@@ -13,6 +13,7 @@ Live site: https://knowledgebot-studio.vercel.app
 - Persistent IndexedDB source storage with `localStorage` metadata fallback
 - Recall, Balanced, and Precision retrieval profiles
 - Persistent generated chatbots with independent source scopes
+- Create and switch isolated workspaces with separate source and memory state
 - Human review queue for low-confidence and abstained answers
 - Context health and provenance metadata for source governance
 - Gateway guardrails with PII redaction and log-only/enforce policy modes

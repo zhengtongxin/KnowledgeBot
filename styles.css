@@ -587,6 +587,26 @@ select:focus-visible {
 .confirm-dialog p { color: var(--muted); line-height: 1.6; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 21px; }
 .confirm-actions .danger-button { width: auto; margin: 0; }
+.workspace-modal { width: min(520px, 100%); }
+.workspace-list { display: grid; gap: 8px; margin: 20px 0; }
+.workspace-option {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 11px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: rgba(4, 14, 25, .25);
+  text-align: left;
+}
+.workspace-option:hover, .workspace-option.selected { border-color: rgba(200, 243, 107, .35); background: rgba(200, 243, 107, .08); }
+.workspace-option-icon { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 9px; color: var(--bg); background: var(--cyan); font-size: 9px; font-weight: 900; }
+.workspace-option b, .workspace-option small { display: block; overflow-wrap: anywhere; }
+.workspace-option b { font-size: 11px; }
+.workspace-option small { color: var(--dim); font-size: 9px; margin-top: 3px; }
+.workspace-create-form { display: flex; gap: 8px; }
+.workspace-create-form input { flex: 1; min-width: 0; padding: 9px 10px; border: 1px solid var(--line-strong); border-radius: 8px; color: var(--text); background: rgba(4, 14, 25, .42); }
 .context-modal { width: min(520px, 100%); }
 .context-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 20px 0; }
 .context-form label { display: grid; gap: 7px; color: var(--muted); font-size: 10px; }
