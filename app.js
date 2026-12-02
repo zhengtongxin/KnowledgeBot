@@ -535,11 +535,20 @@ function openSearch() {
   backdrop.id = "search-backdrop";
   backdrop.innerHTML = `<div class="search-dialog"><div class="search-input-wrap"><span>⌕</span><input id="global-search" placeholder="Search pages and actions..." autocomplete="off" /><kbd>ESC</kbd></div><div class="search-results"><button data-search-route="overview">Overview <small>Workspace health and activity</small></button><button data-search-route="knowledge">Knowledge <small>Upload and connect sources</small></button><button data-search-route="chat">Ask the assistant <small>Open grounded chat preview</small></button><button data-search-route="evaluations">Evaluations <small>Measure retrieval and answers</small></button><button data-search-route="traces">Traces <small>Inspect evidence and latency</small></button><button data-search-route="docs">Architecture & docs <small>Read the product spec</small></button></div><div class="search-foot"><span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>↵</kbd> open</span></div></div>`;
   document.body.appendChild(backdrop);
+  $$("[data-search-route]", backdrop).forEach((item) => {
+    if (item.tagName !== "BUTTON") return;
+    const link = document.createElement("a");
+    link.href = `#${item.dataset.searchRoute}`;
+    link.dataset.searchRoute = item.dataset.searchRoute;
+    link.innerHTML = item.innerHTML;
+    item.replaceWith(link);
+  });
   updateFormMetadata();
   enhanceStaticAccessibility();
   const results = $(".search-results", backdrop);
   state.sources.slice(0, 6).forEach((source) => {
-    const button = document.createElement("button");
+    const button = document.createElement("a");
+    button.href = "#knowledge";
     button.dataset.searchRoute = "knowledge";
     const name = document.createElement("span");
     name.textContent = source.name;
@@ -587,6 +596,7 @@ function openSearch() {
     if (event.target === backdrop) backdrop.remove();
     const button = event.target.closest("[data-search-route]");
     if (button) {
+      if (button.tagName === "A") event.preventDefault();
       navigate(button.dataset.searchRoute);
       backdrop.remove();
     }
