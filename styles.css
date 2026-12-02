@@ -637,6 +637,7 @@ kbd {
   background: rgba(200, 243, 107, .1);
 }
 .search-results small { color: var(--dim); font-size: 10px; }
+.search-empty { padding: 28px 12px; color: var(--dim); text-align: center; font-size: 11px; }
 .search-foot {
   display: flex;
   justify-content: space-between;

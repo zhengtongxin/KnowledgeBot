@@ -64,6 +64,7 @@ assert.ok(app.includes('$("#settings-backdrop")?.remove()'), "Missing settings E
 assert.ok(app.includes("const DATABASE_NAME"), "Missing IndexedDB persistence layer");
 assert.ok(app.includes("async function hydrateSourceContents"), "Missing IndexedDB hydration");
 assert.ok(app.includes("function normalizeWorkspaceBackup"), "Missing workspace import validation");
+assert.ok(app.includes("No matching pages or sources"), "Missing search empty state");
 assert.ok(app.includes("data-export-workspace"), "Missing workspace export");
 assert.ok(app.includes("data-import-workspace"), "Missing workspace import");
 

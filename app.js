@@ -720,6 +720,10 @@ function openSearch() {
   });
   const input = $("#global-search", backdrop);
   const items = $$("[data-search-route]", backdrop);
+  const empty = document.createElement("div");
+  empty.className = "search-empty";
+  empty.textContent = "No matching pages or sources";
+  $(".search-results", backdrop).appendChild(empty);
   let activeIndex = 0;
   const setActive = (index) => {
     const visible = items.filter((item) => !item.hidden);
@@ -735,6 +739,7 @@ function openSearch() {
     items.forEach((button) => {
       button.hidden = !button.textContent.toLowerCase().includes(query);
     });
+    empty.hidden = items.some((button) => !button.hidden);
     setActive(0);
   });
   input.addEventListener("keydown", (event) => {
