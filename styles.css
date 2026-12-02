@@ -445,6 +445,21 @@ select:focus-visible {
 .eval-set b, .eval-set span { display: block; }
 .eval-set b { font-size: 18px; }
 .eval-set span { color: var(--dim); font-size: 8px; margin-top: 4px; }
+.review-panel { margin-top: 14px; }
+.review-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px 0;
+  border-top: 1px solid var(--line);
+}
+.review-row > div:first-child { min-width: 0; }
+.review-row b, .review-row small { display: block; overflow-wrap: anywhere; }
+.review-row b { font-size: 11px; }
+.review-row small { color: var(--dim); font-size: 9px; margin-top: 4px; }
+.review-actions { display: flex; gap: 7px; flex: 0 0 auto; }
+.empty-state { padding: 25px 12px; color: var(--dim); text-align: center; font-size: 11px; }
 .trace-table { overflow: auto; padding: 0 21px; }
 .trace-table-head, .trace-row { min-width: 760px; display: grid; grid-template-columns: 2.2fr 1fr .8fr .7fr .9fr .7fr; gap: 12px; align-items: center; }
 .trace-table-head { padding: 16px 0 12px; color: var(--dim); font-size: 9px; text-transform: uppercase; letter-spacing: .08em; }

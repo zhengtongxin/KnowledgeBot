@@ -32,6 +32,7 @@ const state = {
   messages: [],
   bots: [],
   activeBotId: "acme-assistant",
+  reviews: [],
   querySequence: 0,
   settings: { topK: 24, rerank: true, abstain: true, serverRetrieval: true }
 };
@@ -152,6 +153,7 @@ function saveState() {
     messages: state.messages,
     bots: state.bots,
     activeBotId: state.activeBotId,
+    reviews: state.reviews,
     sourceCount: state.sourceCount,
     settings: state.settings
   };
@@ -200,6 +202,14 @@ function normalizeWorkspaceBackup(imported) {
     status: "Draft",
     createdAt: new Date().toISOString()
   })) : [];
+  const reviews = Array.isArray(imported.reviews) ? imported.reviews.slice(0, 30).map((review) => ({
+    id: String(review?.id || `review-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`),
+    question: String(review?.question || "Imported review").slice(0, 240),
+    confidence: String(review?.confidence || "0%").slice(0, 8),
+    status: ["pending", "approved", "dismissed"].includes(review?.status) ? review.status : "pending",
+    profile: ["recall", "balanced", "precision"].includes(review?.profile) ? review.profile : "balanced",
+    createdAt: String(review?.createdAt || new Date().toISOString())
+  })) : [];
   const settings = imported.settings || {};
   const sourceCount = Number(imported.sourceCount);
   return {
@@ -207,6 +217,7 @@ function normalizeWorkspaceBackup(imported) {
     sources,
     messages,
     bots,
+    reviews,
     activeBotId: String(imported.activeBotId || bots[0]?.id || "acme-assistant"),
     sourceCount: Number.isFinite(sourceCount) && sourceCount >= 0 ? Math.floor(sourceCount) : 18 + sources.length,
     settings: {
@@ -226,6 +237,7 @@ function loadState() {
     state.messages = Array.isArray(saved.messages) ? saved.messages : [];
     state.bots = Array.isArray(saved.bots) ? saved.bots : [];
     state.activeBotId = String(saved.activeBotId || "acme-assistant");
+    state.reviews = Array.isArray(saved.reviews) ? saved.reviews : [];
     state.sourceCount = Number(saved.sourceCount) || 18;
     state.settings = { topK: 24, rerank: true, abstain: true, serverRetrieval: true, ...(saved.settings || {}) };
   } catch {
@@ -234,6 +246,7 @@ function loadState() {
     state.messages = [];
     state.bots = [];
     state.activeBotId = "acme-assistant";
+    state.reviews = [];
     state.sourceCount = 18;
     state.settings = { topK: 24, rerank: true, abstain: true, serverRetrieval: true };
   }
@@ -310,6 +323,23 @@ function updateDates() {
   const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" }).format(new Date());
   const label = $(".eval-banner .eyebrow");
   if (label) label.textContent = `Latest run · ${date}`;
+}
+
+function addFDEPlaybookDocs() {
+  if ($("#doc-fde")) return;
+  const nav = $(".docs-nav");
+  const content = $(".docs-content");
+  if (!nav || !content) return;
+  const button = document.createElement("button");
+  button.className = "docs-link";
+  button.dataset.doc = "fde";
+  button.textContent = "FDE Playbook";
+  nav.appendChild(button);
+  const section = document.createElement("div");
+  section.className = "docs-section";
+  section.id = "doc-fde";
+  section.innerHTML = `<div class="eyebrow">06 / Applied AI engineering</div><h2>From knowledge chatbot to dependable AI product.</h2><p class="lead">The FDE curriculum turns model demos into measurable, governed, maintainable systems. These are the ideas adopted into KnowledgeBot Studio and the next implementation phases.</p><div class="principle-grid"><div><b>Agent architecture</b><p>Prefer a fixed workflow when it is sufficient. Add agents only when they improve measurable outcomes. Put deterministic business logic in code and use tools for side effects.</p></div><div><b>Agentic RAG</b><p>Let retrieval decide when to search, measure MRR, precision and recall, and preserve provenance. Fine-tuning teaches patterns, not authoritative facts.</p></div><div><b>Harness engineering</b><p>Manage context, workflow, state, permissions, retries, observability and human handoff as part of the product, not as hidden prompt tricks.</p></div><div><b>Evaluation</b><p>Combine direct measurement, LLM-as-judge and human review. Track business impact, held-out data, noise and the asymmetric cost of mistakes.</p></div><div><b>Memory</b><p>Separate conversation memory, semantic memory, preferences and episodic history. Start with one kind and expand only when tests prove value.</p></div><div><b>Durable execution</b><p>Checkpoint work outside the process, resume by thread, make side effects idempotent and pause risky steps for human approval.</p></div></div><h3>Implemented in this product</h3><div class="requirements-list"><div><span>01</span><b>Hybrid retrieval</b><p>TF-IDF, stemming, phrase weighting, synonym concepts, recall profiles, reranking settings and duplicate suppression.</p></div><div><span>02</span><b>Observability</b><p>Internal traces with trace IDs, candidate depth, retained evidence, scores, confidence and fallback mode.</p></div><div><span>03</span><b>Source governance</b><p>Per-bot source scopes, provenance labels, deletion, local storage controls and backup validation.</p></div><div><span>04</span><b>Quality loop</b><p>Golden retrieval tests, source accuracy, abstention accuracy, precision, recall and CI enforcement.</p></div><div><span>05</span><b>Responsible operation</b><p>Answer-only behavior, weak-evidence abstention, CSP, privacy controls, audit-friendly exports and human review.</p></div><div><span>06</span><b>Production posture</b><p>Server retrieval with local fallback, timeouts, rate-safe request shape, secrets-free frontend and Vercel Functions.</p></div></div><h3>Next implementation phases</h3><div class="quality-matrix"><div><b>Context Layer</b><span>Source owner and review date</span><span>Authoritative-source flags</span><span>Namespace memory</span></div><div><b>Agent Harness</b><span>Query planning and search budget</span><span>Checkpoints and resume IDs</span><span>Risk-based human approval</span></div><div><b>Production Controls</b><span>Model budgets and fallbacks</span><span>Gateway policies and PII checks</span><span>Held-out evaluation datasets</span></div></div><div class="callout"><b>Delivery principle</b><p>Start with a measurable business problem and a non-agent baseline. Add one agent, sub-agent or memory type only when it improves results beyond noise. Always keep a human accountable for consequential outcomes.</p></div>`;
+  content.appendChild(section);
 }
 
 function setDocumentTab(doc, updateHistory = true) {
@@ -545,6 +575,48 @@ function updateChatBotIdentity(bot) {
   if (chatInput) chatInput.placeholder = `Ask ${bot.name} anything…`;
 }
 
+function queueReview(question, answer) {
+  const confidence = Number.parseInt(answer.confidence, 10);
+  if (!answer.abstained && confidence >= 70) return;
+  const id = answer.traceId || `review-${Date.now().toString(36)}`;
+  if (state.reviews.some((review) => review.id === id)) return;
+  state.reviews.unshift({
+    id,
+    question: question.slice(0, 240),
+    confidence: answer.confidence,
+    status: "pending",
+    profile: state.profile,
+    createdAt: new Date().toISOString()
+  });
+  state.reviews = state.reviews.slice(0, 30);
+  saveState();
+  renderReviewQueue();
+}
+
+function renderReviewQueue() {
+  let panel = $("#review-panel");
+  if (!panel) {
+    panel = document.createElement("div");
+    panel.className = "panel review-panel";
+    panel.id = "review-panel";
+    $("#page-evaluations")?.appendChild(panel);
+  }
+  const pending = state.reviews.filter((review) => review.status === "pending");
+  panel.innerHTML = `<div class="panel-header"><div><h2>Human review queue</h2><p>Low-confidence and abstained answers wait for accountable review.</p></div><span class="count-chip">${pending.length}</span></div><div id="review-list"></div>`;
+  const list = $("#review-list", panel);
+  if (!pending.length) {
+    list.innerHTML = `<div class="empty-state">No answers need review. Keep asking questions and the queue will populate when evidence is weak.</div>`;
+    return;
+  }
+  const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  pending.forEach((review) => {
+    const row = document.createElement("div");
+    row.className = "review-row";
+    row.innerHTML = `<div><b>${review.question}</b><small>${review.profile} · ${review.confidence} · ${dateFormat.format(new Date(review.createdAt))}</small></div><div class="review-actions"><button class="primary-button compact" data-review-action="approve" data-review-id="${review.id}">Approve</button><button class="secondary-button compact" data-review-action="dismiss" data-review-id="${review.id}">Dismiss</button></div>`;
+    list.appendChild(row);
+  });
+}
+
 function findTextEvidence(question, sources = state.sources) {
   const terms = question.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2);
   if (!terms.length) return null;
@@ -745,6 +817,7 @@ async function handleQuestion(question) {
     state.messages.push({ role: "bot", text: answer.text, meta });
     saveState();
     if (queryId === state.querySequence) {
+      queueReview(clean, answer);
       updateTrace(answer);
       showToast(answer.abstained ? "Trace saved · insufficient evidence" : "Trace saved · answer grounded");
       if (submitButton) {
@@ -994,6 +1067,7 @@ function openSettings() {
       state.messages = normalized.messages;
       state.bots = normalized.bots;
       state.activeBotId = normalized.activeBotId;
+      state.reviews = normalized.reviews;
       state.sourceCount = normalized.sourceCount;
       state.settings = normalized.settings;
       saveState();
@@ -1115,6 +1189,17 @@ function setupInteractions() {
     button.classList.add("selected");
   }));
   $$(".docs-link").forEach((button) => button.addEventListener("click", () => setDocumentTab(button.dataset.doc)));
+  $("#page-evaluations").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-review-action]");
+    if (!button) return;
+    const review = state.reviews.find((item) => item.id === button.dataset.reviewId);
+    if (!review) return;
+    review.status = button.dataset.reviewAction === "approve" ? "approved" : "dismissed";
+    review.reviewedAt = new Date().toISOString();
+    saveState();
+    renderReviewQueue();
+    showToast(`Review ${review.status}`);
+  });
   $(".bot-grid").addEventListener("click", (event) => {
     const chatLink = event.target.closest("[data-bot-chat]");
     const configButton = event.target.closest("[data-bot-config]");
@@ -1237,6 +1322,7 @@ function setupInteractions() {
 async function initialize() {
   loadState();
   await hydrateSourceContents();
+  addFDEPlaybookDocs();
   upgradeRouteLinks();
   $("#prompt-code").textContent = implementationPrompt;
   setProfile(state.profile, false, false);
@@ -1244,6 +1330,7 @@ async function initialize() {
   updateSuggestions();
   renderMessages();
   renderGeneratedBots();
+  renderReviewQueue();
   const activeBot = state.bots.find((bot) => bot.id === state.activeBotId);
   if (activeBot) updateChatBotIdentity(activeBot);
   addChatClearControl();

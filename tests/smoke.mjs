@@ -107,5 +107,8 @@ assert.ok(api.includes("duplicatesSuppressed"), "Missing duplicate evidence supp
 assert.ok(app.includes('className = "trace-id"'), "Missing trace ID rendering");
 const handleQuestionSource = app.slice(app.indexOf("async function handleQuestion"), app.indexOf("function setProfile"));
 assert.ok(handleQuestionSource.indexOf("appendChild(loading)") < handleQuestionSource.indexOf("await requestServerAnswer"), "Loading state must render before retrieval");
+assert.ok(app.includes("function addFDEPlaybookDocs"), "Missing FDE playbook documentation");
+assert.ok(app.includes("function queueReview"), "Missing human review queue");
+assert.ok(app.includes("data-review-action"), "Missing human review controls");
 
 console.log(`Smoke checks passed: ${requiredRoutes.length} routes, 5 interactive systems, responsive layout.`);
