@@ -215,7 +215,7 @@ function retrieveEvidence(question, sources, options = {}) {
   const best = evidence[0] || null;
   const weak = !best;
   const wantsReport = /\b(summar(y|ize)|report|overview|compare|analysis)\b/i.test(question);
-  const wantsSynthesis = wantsReport || /\b(who is|tell me about|background|experience|career|what did .* (build|do|achieve)|what .* (build|achieve)|what roles|what technologies|how did)\b/i.test(question);
+  const wantsSynthesis = wantsReport || /\b(who is|tell me about|background|experience|career|current|now|today|job|working|role|position|what did .* (build|do|achieve)|what .* (build|achieve)|what roles|what technologies|how did)\b/i.test(question);
   const entities = requestedEntities(terms);
   const scopedEvidence = entities.length
     ? evidence.filter((item) => entities.some((entity) => item.sentence.toLowerCase().includes(entity) || item.sourceName.toLowerCase().includes(entity)))

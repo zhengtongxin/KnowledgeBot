@@ -1038,7 +1038,7 @@ function answerFor(question, sources = state.sources) {
   const matches = findTextEvidenceList(question, sources);
   const evidence = matches[0];
   if (evidence) {
-    const wantsSynthesis = /\b(who is|tell me about|background|experience|career|what did .* (build|do|achieve)|what .* (build|achieve)|what roles|what technologies|how did)\b/i.test(question);
+    const wantsSynthesis = /\b(who is|tell me about|background|experience|career|current|now|today|job|working|role|position|what did .* (build|do|achieve)|what .* (build|achieve)|what roles|what technologies|how did)\b/i.test(question);
     const requestedEntities = ["ocbc", "xiaomi", "avibe", "nucon", "nus", "unilever", "yonsei", "raffles", "jd", "oral", "maxillofacial", "practice", "cypress"]
       .filter((entity) => question.toLowerCase().includes(entity));
     const scopedMatches = requestedEntities.length
