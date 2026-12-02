@@ -153,6 +153,23 @@ function updateDates() {
   if (label) label.textContent = `Latest run · ${date}`;
 }
 
+function setDocumentTab(doc, updateHistory = true) {
+  const target = $(`#doc-${doc}`);
+  if (!target) return;
+  $$(".docs-link").forEach((link) => link.classList.toggle("active", link.dataset.doc === doc));
+  $$(".docs-section").forEach((section) => section.classList.toggle("active", section === target));
+  const url = new URL(window.location.href);
+  url.searchParams.set("doc", doc);
+  history[updateHistory ? "pushState" : "replaceState"]({ doc }, "", url);
+}
+
+function syncSourceFilter(value, updateHistory = true) {
+  const url = new URL(window.location.href);
+  if (value) url.searchParams.set("source", value);
+  else url.searchParams.delete("source");
+  history[updateHistory ? "pushState" : "replaceState"]({ source: value }, "", url);
+}
+
 function openModal(type = "knowledge") {
   const backdrop = $("#modal-backdrop");
   const isBot = type === "bot";
@@ -475,11 +492,21 @@ function addSourceFilterControl() {
   input.setAttribute("aria-label", "Filter sources");
   input.addEventListener("input", () => {
     const query = input.value.toLowerCase();
+    syncSourceFilter(input.value);
     $$("#source-list .source-row").forEach((row) => {
       row.hidden = !row.textContent.toLowerCase().includes(query);
     });
   });
   header.appendChild(input);
+  const initialFilter = new URL(window.location.href).searchParams.get("source") || "";
+  input.value = initialFilter;
+  if (initialFilter) {
+    syncSourceFilter(initialFilter, false);
+    const query = initialFilter.toLowerCase();
+    $$("#source-list .source-row").forEach((row) => {
+      row.hidden = !row.textContent.toLowerCase().includes(query);
+    });
+  }
 }
 
 function updateUploadLimits() {
@@ -733,10 +760,7 @@ function setupInteractions() {
     $$(".option-chip").forEach((chip) => chip.classList.remove("selected"));
     button.classList.add("selected");
   }));
-  $$(".docs-link").forEach((button) => button.addEventListener("click", () => {
-    $$(".docs-link").forEach((link) => link.classList.toggle("active", link === button));
-    $$(".docs-section").forEach((section) => section.classList.toggle("active", section.id === `doc-${button.dataset.doc}`));
-  }));
+  $$(".docs-link").forEach((button) => button.addEventListener("click", () => setDocumentTab(button.dataset.doc)));
   $("#modal-form").addEventListener("submit", (event) => {
     event.preventDefault();
     const type = event.currentTarget.dataset.type;
@@ -851,9 +875,13 @@ function initialize() {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   const route = window.location.hash.replace("#", "");
   if (routeTitles[route]) navigate(route, false);
+  const doc = new URL(window.location.href).searchParams.get("doc");
+  if (doc) setDocumentTab(doc, false);
   window.addEventListener("popstate", () => {
     const nextRoute = window.location.hash.replace("#", "") || "overview";
     if (routeTitles[nextRoute]) navigate(nextRoute, false);
+    const doc = new URL(window.location.href).searchParams.get("doc");
+    if (doc) setDocumentTab(doc, false);
   });
 }
 

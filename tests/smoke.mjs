@@ -51,6 +51,8 @@ assert.ok(app.includes('pipeline.setAttribute("aria-label"'), "Missing pipeline 
 assert.ok(app.includes('pipeline.setAttribute("role", "region")'), "Missing pipeline region role");
 assert.ok(app.includes("Switch workspace: Acme Research"), "Missing workspace switcher name");
 assert.ok(app.includes('architectureMap.setAttribute("role", "region")'), "Missing architecture map keyboard access");
+assert.ok(app.includes("function setDocumentTab"), "Missing deep-linked documentation tabs");
+assert.ok(app.includes("function syncSourceFilter"), "Missing URL-synced source filtering");
 assert.ok(app.includes("data-export-workspace"), "Missing workspace export");
 assert.ok(app.includes("data-import-workspace"), "Missing workspace import");
 
