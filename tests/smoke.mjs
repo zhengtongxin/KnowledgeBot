@@ -100,6 +100,7 @@ assert.ok(html.includes('rel="canonical"'), "Missing canonical URL");
 assert.ok(robots.includes("Sitemap:"), "Missing sitemap discovery");
 assert.ok(sitemap.includes("knowledgebot-studio.vercel.app"), "Missing sitemap URL");
 const headers = JSON.parse(vercelConfig).headers.flatMap((entry) => entry.headers);
+assert.equal(JSON.parse(vercelConfig).functions["api/*.js"].maxDuration, 30, "API functions need enough time for GPT-OSS generation");
 assert.ok(headers.some((header) => header.key === "Content-Security-Policy"), "Missing CSP");
 assert.ok(headers.some((header) => header.key === "Permissions-Policy"), "Missing permissions policy");
 assert.ok(api.includes("function retrieveEvidence"), "Missing server retrieval API");
