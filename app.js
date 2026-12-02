@@ -69,13 +69,14 @@ function loadState() {
   }
 }
 
-function navigate(route) {
+function navigate(route, updateHistory = true) {
   if (!routeTitles[route]) return;
   state.route = route;
   $$(".page").forEach((page) => page.classList.toggle("active", page.id === `page-${route}`));
   $$(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.route === route));
   $("#breadcrumb-title").textContent = routeTitles[route];
-  history.replaceState(null, "", `#${route}`);
+  document.title = `${routeTitles[route]} — KnowledgeBot Studio`;
+  if (updateHistory && window.location.hash !== `#${route}`) history.pushState({ route }, "", `#${route}`);
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -533,7 +534,11 @@ function initialize() {
   setupInteractions();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   const route = window.location.hash.replace("#", "");
-  if (routeTitles[route]) navigate(route);
+  if (routeTitles[route]) navigate(route, false);
+  window.addEventListener("popstate", () => {
+    const nextRoute = window.location.hash.replace("#", "") || "overview";
+    if (routeTitles[nextRoute]) navigate(nextRoute, false);
+  });
 }
 
 initialize();
