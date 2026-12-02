@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import vm from "node:vm";
+
+const [html, css, app] = await Promise.all([
+  readFile(new URL("../index.html", import.meta.url), "utf8"),
+  readFile(new URL("../styles.css", import.meta.url), "utf8"),
+  readFile(new URL("../app.js", import.meta.url), "utf8")
+]);
+
+new vm.Script(app, { filename: "app.js" });
+
+const requiredRoutes = ["overview", "knowledge", "chatbots", "chat", "evaluations", "traces", "docs"];
+for (const route of requiredRoutes) {
+  assert.ok(html.includes(`id="page-${route}"`), `Missing page: ${route}`);
+}
+
+for (const id of ["chat-form", "chat-input", "source-list", "profile-control", "prompt-code"]) {
+  assert.ok(html.includes(`id="${id}"`), `Missing interactive element: ${id}`);
+}
+
+for (const feature of ["function openSearch", "function openSettings", "function exportReport", "function exportTraces", "function handleQuestion"]) {
+  assert.ok(app.includes(feature), `Missing feature: ${feature}`);
+}
+
+assert.ok(css.includes("@media (max-width: 780px)"), "Missing mobile layout rules");
+assert.ok(html.includes("aria-label=\"Primary navigation\""), "Missing navigation accessibility label");
+assert.ok(!html.includes("TODO"), "Unresolved TODO found");
+assert.ok(!app.includes("console.log"), "Debug logging found");
+
+console.log(`Smoke checks passed: ${requiredRoutes.length} routes, 5 interactive systems, responsive layout.`);

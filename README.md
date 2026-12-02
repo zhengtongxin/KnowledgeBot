@@ -44,3 +44,10 @@ The project has been checked with:
 - Retrieval-profile chat behavior tests
 - Evaluation and trace export tests
 - Live Vercel deployment checks
+
+Run the local smoke suite with:
+
+```bash
+node --check app.js
+node tests/smoke.mjs
+```
