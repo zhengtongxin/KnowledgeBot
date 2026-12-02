@@ -954,8 +954,32 @@ function renderEvaluationSet() {
   if (target) target.textContent = String(count);
 }
 
+function localStem(term) {
+  const irregular = {
+    unified: "unify",
+    built: "build",
+    founded: "build",
+    created: "create",
+    developed: "develop",
+    automated: "automate",
+    reduced: "reduce",
+    saved: "save",
+    studied: "study",
+    earned: "earn",
+    performed: "perform",
+    managed: "manage",
+    analyzed: "analyze"
+  };
+  if (irregular[term]) return irregular[term];
+  if (term.endsWith("ing") && term.length > 5) return term.slice(0, -3);
+  if (term.endsWith("ed") && term.length > 4) return term.slice(0, -2);
+  if (term.endsWith("ly") && term.length > 4) return term.slice(0, -2);
+  return term.endsWith("s") ? term.slice(0, -1) : term;
+}
+
 function findTextEvidence(question, sources = state.sources) {
-  const terms = question.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2).map((term) => term.endsWith("s") ? term.slice(0, -1) : term);
+  const terms = question.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2).map(localStem);
+  const entityTerms = ["ocbc", "xiaomi", "avibe", "nucon", "nus", "unilever", "yonsei", "raffles", "jd"];
   if (!terms.length) return null;
   let best = null;
   sources.forEach((source) => {
@@ -966,8 +990,11 @@ function findTextEvidence(question, sources = state.sources) {
       .filter(Boolean);
     sentences.forEach((sentence) => {
       const normalized = sentence.toLowerCase();
-      const score = terms.reduce((total, term) => total + (normalized.includes(term) ? 1 : 0), 0);
-      if (!best || score > best.score) best = { score, sentence, source };
+      const normalizedStems = normalized.split(/[^a-z0-9]+/).filter(Boolean).map(localStem);
+      const normalizedTokens = new Set(normalizedStems);
+      const totalScore = terms.reduce((total, term) => total + (normalizedTokens.has(term) ? 1 : 0), 0)
+        + entityTerms.reduce((bonus, entity) => bonus + (terms.includes(entity) && normalized.includes(entity) ? 1 : 0), 0);
+      if (!best || totalScore > best.score) best = { score: totalScore, sentence, source };
     });
   });
   return best && best.score >= 2 ? best : null;

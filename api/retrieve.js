@@ -123,6 +123,11 @@ function sourceWeight(source) {
   return weight;
 }
 
+function entityBonus(questionTerms, sentence) {
+  const entities = ["ocbc", "xiaomi", "avibe", "nucon", "nus", "unilever", "yonsei", "raffles", "jd"];
+  return entities.reduce((bonus, entity) => bonus + (questionTerms.includes(entity) && sentence.toLowerCase().includes(entity) ? 1.5 : 0), 0);
+}
+
 function sentencesFor(content) {
   return String(content || "")
     .split(/\n+/)
@@ -167,6 +172,7 @@ function retrieveEvidence(question, sources, options = {}) {
       }
       rawScore += phraseBonus(normalizedQuestion, sentence);
       if (sourceName.toLowerCase().includes(normalizedQuestion)) rawScore += 1;
+      rawScore += entityBonus(terms, sentence);
       rawScore *= provenanceWeight;
       const score = rawScore / Math.sqrt(Math.max(tokens.length, 8));
       if (rawScore > 0) candidates.push({ sentence, sourceName, score, rawScore, provenanceWeight });
