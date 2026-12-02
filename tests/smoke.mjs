@@ -113,5 +113,6 @@ assert.ok(handleQuestionSource.indexOf("appendChild(loading)") < handleQuestionS
 assert.ok(app.includes("function addFDEPlaybookDocs"), "Missing FDE playbook documentation");
 assert.ok(app.includes("function queueReview"), "Missing human review queue");
 assert.ok(app.includes("data-review-action"), "Missing human review controls");
+assert.ok(app.includes("function switchBotConversation"), "Missing per-bot memory namespace");
 
 console.log(`Smoke checks passed: ${requiredRoutes.length} routes, 5 interactive systems, responsive layout.`);

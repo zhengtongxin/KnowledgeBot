@@ -30,6 +30,7 @@ const state = {
   sourceCount: 18,
   sources: [],
   messages: [],
+  messagesByBot: {},
   bots: [],
   activeBotId: "acme-assistant",
   reviews: [],
@@ -151,6 +152,7 @@ function saveState() {
     profile: state.profile,
     sources: state.sources.map((source) => source.persistedInDb ? { ...source, content: "" } : source),
     messages: state.messages,
+    messagesByBot: { ...state.messagesByBot, [state.activeBotId]: state.messages },
     bots: state.bots,
     activeBotId: state.activeBotId,
     reviews: state.reviews,
@@ -246,6 +248,7 @@ function loadState() {
       source.context ||= { owner: "Workspace owner", authority: "draft", classification: "internal", reviewDate: "" };
     });
     state.messages = Array.isArray(saved.messages) ? saved.messages : [];
+    state.messagesByBot = saved.messagesByBot && typeof saved.messagesByBot === "object" ? saved.messagesByBot : {};
     state.bots = Array.isArray(saved.bots) ? saved.bots : [];
     state.activeBotId = String(saved.activeBotId || "acme-assistant");
     state.reviews = Array.isArray(saved.reviews) ? saved.reviews : [];
@@ -255,6 +258,7 @@ function loadState() {
     state.profile = "balanced";
     state.sources = [];
     state.messages = [];
+    state.messagesByBot = {};
     state.bots = [];
     state.activeBotId = "acme-assistant";
     state.reviews = [];
@@ -560,7 +564,11 @@ function createGeneratedBot(prompt, existingId = "", sourceIds = null) {
     createdAt: new Date().toISOString()
   };
   if (existingIndex >= 0) state.bots[existingIndex] = { ...state.bots[existingIndex], ...bot };
-  else state.bots.unshift(bot);
+  else {
+    state.messagesByBot[state.activeBotId] = state.messages;
+    state.messages = [];
+    state.bots.unshift(bot);
+  }
   state.activeBotId = bot.id;
   saveState();
   renderGeneratedBots();
@@ -610,6 +618,19 @@ function updateChatBotIdentity(bot) {
   if (label) label.textContent = `${bot.name} / Live preview`;
   const chatInput = $("#chat-input");
   if (chatInput) chatInput.placeholder = `Ask ${bot.name} anything…`;
+}
+
+function switchBotConversation(bot) {
+  state.messagesByBot[state.activeBotId] = state.messages;
+  state.activeBotId = bot.id;
+  state.messages = Array.isArray(state.messagesByBot[bot.id]) ? state.messagesByBot[bot.id] : [];
+  state.profile = bot.profile;
+  saveState();
+  setProfile(bot.profile, false);
+  const messages = $("#chat-messages");
+  [...messages.children].slice(1).forEach((message) => message.remove());
+  renderMessages();
+  updateChatBotIdentity(bot);
 }
 
 function queueReview(question, answer) {
@@ -1266,11 +1287,7 @@ function setupInteractions() {
     if (!bot) return;
     if (chatLink) {
       event.preventDefault();
-      state.activeBotId = bot.id;
-      state.profile = bot.profile;
-      saveState();
-      setProfile(bot.profile, false);
-      updateChatBotIdentity(bot);
+      switchBotConversation(bot);
       navigate("chat");
     }
     if (configButton) openModal("bot", bot);
