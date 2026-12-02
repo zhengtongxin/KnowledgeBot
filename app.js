@@ -850,6 +850,11 @@ function openSettings() {
   importInput.addEventListener("change", async () => {
     const file = importInput.files[0];
     if (!file) return;
+    if (file.size > 25 * 1024 * 1024) {
+      showToast("Workspace backup exceeds the 25MB import limit");
+      importInput.value = "";
+      return;
+    }
     try {
       const imported = JSON.parse(await file.text());
       if (!Array.isArray(imported.sources) || !Array.isArray(imported.messages)) throw new Error("Invalid backup");
