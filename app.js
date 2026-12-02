@@ -121,12 +121,27 @@ function enhanceStaticAccessibility() {
   $$(".icon-button[title], .modal-close").forEach((button) => {
     if (!button.getAttribute("aria-label")) button.setAttribute("aria-label", button.title || button.textContent.trim());
   });
+  const explicitLabels = new Map([
+    ["open-settings", "Retrieval settings"],
+    ["close-modal", "Close dialog"],
+    ["close-settings", "Close retrieval settings"]
+  ]);
+  $$("[data-action], [data-close-settings]").forEach((button) => {
+    const label = explicitLabels.get(button.dataset.action) || (button.hasAttribute("data-close-settings") ? "Close retrieval settings" : "");
+    if (label) button.setAttribute("aria-label", label);
+  });
   $$(".nav-item > span:first-child, .source-icon, .step-icon, .spark, .brand-mark, .workspace-avatar, .profile-avatar, .bot-avatar, .upload-icon, .connect-icon, .message-avatar").forEach((icon) => {
     icon.setAttribute("aria-hidden", "true");
   });
   $(".brand")?.setAttribute("translate", "no");
   const workspaceSwitcher = $(".workspace-switcher");
   if (workspaceSwitcher) workspaceSwitcher.setAttribute("aria-label", "Switch workspace: Acme Research");
+  const mainDialog = $("#modal-backdrop .modal");
+  if (mainDialog) {
+    mainDialog.setAttribute("role", "dialog");
+    mainDialog.setAttribute("aria-modal", "true");
+    mainDialog.setAttribute("aria-labelledby", "modal-title");
+  }
 }
 
 function updateFormMetadata() {
@@ -179,6 +194,7 @@ function openModal(type = "knowledge") {
   $("#modal-input").value = isBot ? "Answer customer questions from our help center and account database." : "Customer knowledge";
   $("#modal-form").dataset.type = type;
   backdrop.classList.remove("hidden");
+  trapFocus($(".modal", backdrop));
   setTimeout(() => $("#modal-input").focus(), 30);
 }
 
@@ -186,11 +202,30 @@ function closeModal() {
   $("#modal-backdrop").classList.add("hidden");
 }
 
+function trapFocus(container) {
+  container.addEventListener("keydown", (event) => {
+    if (event.key !== "Tab") return;
+    const focusable = $$("button, a[href], input, select, textarea, [tabindex]:not([tabindex='-1'])", container)
+      .filter((element) => !element.disabled && element.offsetParent !== null);
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  });
+}
+
 function confirmDestructive(title, copy, confirmLabel, onConfirm) {
   const backdrop = document.createElement("div");
   backdrop.className = "confirm-backdrop";
   backdrop.innerHTML = `<div class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title"><div class="eyebrow">Confirm action</div><h2 id="confirm-title">${title}</h2><p>${copy}</p><div class="confirm-actions"><button class="secondary-button" data-cancel>Cancel</button><button class="danger-button" data-confirm>${confirmLabel}</button></div></div>`;
   document.body.appendChild(backdrop);
+  trapFocus(backdrop);
   $("[data-cancel]", backdrop).focus();
   backdrop.addEventListener("click", (event) => {
     if (event.target === backdrop || event.target.closest("[data-cancel]")) backdrop.remove();
@@ -533,8 +568,9 @@ function openSearch() {
   const backdrop = document.createElement("div");
   backdrop.className = "search-backdrop";
   backdrop.id = "search-backdrop";
-  backdrop.innerHTML = `<div class="search-dialog"><div class="search-input-wrap"><span>⌕</span><input id="global-search" placeholder="Search pages and actions..." autocomplete="off" /><kbd>ESC</kbd></div><div class="search-results"><button data-search-route="overview">Overview <small>Workspace health and activity</small></button><button data-search-route="knowledge">Knowledge <small>Upload and connect sources</small></button><button data-search-route="chat">Ask the assistant <small>Open grounded chat preview</small></button><button data-search-route="evaluations">Evaluations <small>Measure retrieval and answers</small></button><button data-search-route="traces">Traces <small>Inspect evidence and latency</small></button><button data-search-route="docs">Architecture & docs <small>Read the product spec</small></button></div><div class="search-foot"><span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>↵</kbd> open</span></div></div>`;
+  backdrop.innerHTML = `<div class="search-dialog" role="dialog" aria-modal="true" aria-label="Command palette"><div class="search-input-wrap"><span>⌕</span><input id="global-search" placeholder="Search pages and actions..." autocomplete="off" /><kbd>ESC</kbd></div><div class="search-results"><button data-search-route="overview">Overview <small>Workspace health and activity</small></button><button data-search-route="knowledge">Knowledge <small>Upload and connect sources</small></button><button data-search-route="chat">Ask the assistant <small>Open grounded chat preview</small></button><button data-search-route="evaluations">Evaluations <small>Measure retrieval and answers</small></button><button data-search-route="traces">Traces <small>Inspect evidence and latency</small></button><button data-search-route="docs">Architecture & docs <small>Read the product spec</small></button></div><div class="search-foot"><span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>↵</kbd> open</span></div></div>`;
   document.body.appendChild(backdrop);
+  trapFocus(backdrop);
   $$("[data-search-route]", backdrop).forEach((item) => {
     if (item.tagName !== "BUTTON") return;
     const link = document.createElement("a");
@@ -609,8 +645,9 @@ function openSettings() {
   const backdrop = document.createElement("div");
   backdrop.className = "search-backdrop";
   backdrop.id = "settings-backdrop";
-  backdrop.innerHTML = `<div class="modal settings-modal"><button class="modal-close" data-close-settings>×</button><div class="eyebrow">Retrieval controls</div><h2>Shape the answer path.</h2><p>These controls map directly to the production retrieval profile.</p><div class="settings-form"><label class="setting-row"><span>Candidate depth</span><select id="setting-topk"><option value="12">12 · fast</option><option value="24">24 · balanced</option><option value="48">48 · deep</option></select></label><label class="toggle-row"><span><b>Cross-encoder reranking</b><small>Reorder evidence before generation.</small></span><input id="setting-rerank" type="checkbox" /></label><label class="toggle-row"><span><b>Abstain on weak evidence</b><small>Prefer a clear boundary over a guess.</small></span><input id="setting-abstain" type="checkbox" /></label></div><button class="primary-button full" data-save-settings>Save retrieval settings →</button><button class="secondary-button full" data-export-workspace>Export local workspace</button><button class="secondary-button full" data-import-workspace>Import workspace</button><input id="workspace-import" type="file" accept="application/json" hidden /><button class="danger-button full" data-clear-local>Clear all local data</button></div>`;
+  backdrop.innerHTML = `<div class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title"><button class="modal-close" data-close-settings>×</button><div class="eyebrow">Retrieval controls</div><h2 id="settings-title">Shape the answer path.</h2><p>These controls map directly to the production retrieval profile.</p><div class="settings-form"><label class="setting-row"><span>Candidate depth</span><select id="setting-topk"><option value="12">12 · fast</option><option value="24">24 · balanced</option><option value="48">48 · deep</option></select></label><label class="toggle-row"><span><b>Cross-encoder reranking</b><small>Reorder evidence before generation.</small></span><input id="setting-rerank" type="checkbox" /></label><label class="toggle-row"><span><b>Abstain on weak evidence</b><small>Prefer a clear boundary over a guess.</small></span><input id="setting-abstain" type="checkbox" /></label></div><button class="primary-button full" data-save-settings>Save retrieval settings →</button><button class="secondary-button full" data-export-workspace>Export local workspace</button><button class="secondary-button full" data-import-workspace>Import workspace</button><input id="workspace-import" type="file" accept="application/json" hidden /><button class="danger-button full" data-clear-local>Clear all local data</button></div>`;
   document.body.appendChild(backdrop);
+  trapFocus(backdrop);
   updateFormMetadata();
   enhanceStaticAccessibility();
   $("#setting-topk", backdrop).value = String(state.settings.topK);

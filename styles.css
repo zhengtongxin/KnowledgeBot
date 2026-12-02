@@ -663,7 +663,7 @@ kbd {
 .toggle-row span { color: var(--text); font-size: 11px; font-weight: 700; }
 .toggle-row span b,
 .toggle-row span small { display: block; }
-.toggle-row span small { color: var(--dim); font-size: 9px; font-weight: 400; margin-top: 4px; }
+.toggle-row span small { color: var(--muted); font-size: 9px; font-weight: 400; margin-top: 4px; }
 .setting-row select {
   min-width: 110px;
   padding: 8px;

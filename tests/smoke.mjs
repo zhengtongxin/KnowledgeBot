@@ -57,6 +57,9 @@ assert.ok(app.includes("function syncSourceFilter"), "Missing URL-synced source 
 assert.ok(app.includes('submitButton.disabled = true'), "Missing submit loading state");
 assert.ok(app.includes("syncSourceFilter(input.value, false)"), "Missing history-safe filter updates");
 assert.ok(app.includes('link.href = `#${item.dataset.searchRoute}`'), "Missing link-based command results");
+assert.ok(app.includes('["open-settings", "Retrieval settings"]'), "Missing explicit icon button labels");
+assert.ok(app.includes('aria-labelledby="settings-title"'), "Missing settings dialog semantics");
+assert.ok(app.includes("function trapFocus"), "Missing dialog focus trap");
 assert.ok(app.includes("data-export-workspace"), "Missing workspace export");
 assert.ok(app.includes("data-import-workspace"), "Missing workspace import");
 
