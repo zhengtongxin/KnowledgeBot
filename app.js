@@ -995,11 +995,11 @@ function localStem(term) {
   return term.endsWith("s") ? term.slice(0, -1) : term;
 }
 
-function findTextEvidence(question, sources = state.sources) {
+function findTextEvidenceList(question, sources = state.sources) {
   const terms = question.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2).map(localStem);
   const entityTerms = ["ocbc", "xiaomi", "avibe", "nucon", "nus", "unilever", "yonsei", "raffles", "jd"];
-  if (!terms.length) return null;
-  let best = null;
+  if (!terms.length) return [];
+  const matches = [];
   sources.forEach((source) => {
     if (!source.content) return;
     const sentences = source.content.split(/\n+/)
@@ -1012,21 +1012,31 @@ function findTextEvidence(question, sources = state.sources) {
       const normalizedTokens = new Set(normalizedStems);
       const totalScore = terms.reduce((total, term) => total + (normalizedTokens.has(term) ? 1 : 0), 0)
         + entityTerms.reduce((bonus, entity) => bonus + (terms.includes(entity) && normalized.includes(entity) ? 1 : 0), 0);
-      if (!best || totalScore > best.score) best = { score: totalScore, sentence, source };
+      if (totalScore > 0) matches.push({ score: totalScore, sentence, source });
     });
   });
-  return best && best.score >= 2 ? best : null;
+  return matches.sort((left, right) => right.score - left.score).filter((match) => match.score >= 2).slice(0, 3);
+}
+
+function findTextEvidence(question, sources = state.sources) {
+  return findTextEvidenceList(question, sources)[0] || null;
 }
 
 function answerFor(question, sources = state.sources) {
   const normalized = question.toLowerCase();
-  const evidence = findTextEvidence(question, sources);
+  const matches = findTextEvidenceList(question, sources);
+  const evidence = matches[0];
   if (evidence) {
+    const wantsSynthesis = /\b(who is|tell me about|background|experience|career|what did .* (build|do|achieve)|what .* (build|achieve)|what roles|what technologies|how did)\b/i.test(question);
+    const answerEvidence = wantsSynthesis ? matches.slice(0, 3) : [evidence];
+    const answerText = answerEvidence.length > 1
+      ? `Key findings: ${answerEvidence.map((item) => item.sentence.trim()).join(" • ")}`
+      : `Based on the connected workspace: ${evidence.sentence.trim()}`;
     return {
-      text: `Based on the connected workspace: ${evidence.sentence.trim()}`,
+      text: answerText,
       confidence: `${Math.min(82 + evidence.score * 3, 97)}%`,
-      sources: "1 source",
-      chunks: `${Math.max(3, evidence.score + 2)} chunks`,
+      sources: `${Math.min(answerEvidence.length, 4)} source${answerEvidence.length === 1 ? "" : "s"}`,
+      chunks: `${Math.max(3, evidence.score + answerEvidence.length + 1)} chunks`,
       evidenceSource: evidence.source.name
     };
   }

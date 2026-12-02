@@ -184,11 +184,12 @@ function retrieveEvidence(question, sources, options = {}) {
   const best = evidence[0] || null;
   const weak = !best;
   const wantsReport = /\b(summar(y|ize)|report|overview|compare|analysis)\b/i.test(question);
-  const reportEvidence = evidence.slice(0, Math.min(3, Math.max(2, evidence.length)));
+  const wantsSynthesis = wantsReport || /\b(who is|tell me about|background|experience|career|what did .* (build|do|achieve)|what .* (build|achieve)|what roles|what technologies|how did)\b/i.test(question);
+  const answerEvidence = wantsSynthesis ? evidence.slice(0, 3) : [best].filter(Boolean);
   const answer = weak
     ? "I do not have enough high-confidence evidence to answer that reliably under the selected retrieval profile."
-    : wantsReport && reportEvidence.length > 1
-      ? `Key findings: ${reportEvidence.map((item) => item.sentence).join(" • ")}`
+    : answerEvidence.length > 1
+      ? `Key findings: ${answerEvidence.map((item) => item.sentence).join(" • ")}`
       : `Based on the connected workspace: ${best.sentence}`;
   const confidence = weak
     ? 48 + Math.round((best?.score || 0) * 5)

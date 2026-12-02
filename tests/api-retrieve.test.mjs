@@ -109,4 +109,10 @@ const entityRanked = retrieveEvidence("What OCBC technologies did Tongxin use?",
 ], { profile: "balanced", topK: 24 });
 assert.equal(entityRanked.evidenceSource, "ocbc.txt");
 
+const synthesized = retrieveEvidence("Tell me about Tongxin's experience at OCBC", [
+  { name: "profile.txt", content: "Tongxin worked at OCBC as Manager. Tongxin used Apache and OAuth 2.0 at OCBC. Tongxin automated housekeeping for 50 servers at OCBC." }
+], { profile: "recall", topK: 24 });
+assert.match(synthesized.answer, /^Key findings:/);
+assert.ok(synthesized.answer.split("•").length >= 2);
+
 console.log("API retrieval checks passed: grounded answer, Precision abstention, Recall coverage.");
