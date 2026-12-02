@@ -37,6 +37,7 @@ assert.ok(app.includes("popstate"), "Missing browser history navigation");
 assert.ok(app.includes("const lightweight"), "Missing storage fallback");
 assert.ok(app.includes("addAccessibilityEnhancements"), "Missing accessibility enhancements");
 assert.ok(app.includes("addChatProfileControl"), "Missing chat retrieval profile control");
+assert.ok(app.includes("async function requestServerAnswer"), "Missing retrieval timeout handler");
 assert.ok(app.includes('pipeline.setAttribute("aria-label"'), "Missing pipeline keyboard label");
 assert.ok(app.includes('pipeline.setAttribute("role", "region")'), "Missing pipeline region role");
 assert.ok(app.includes("data-export-workspace"), "Missing workspace export");
@@ -62,6 +63,7 @@ assert.ok(app.includes("retrievalTrace.retainedEvidence"), "Missing live retriev
 assert.ok(api.includes("traceId"), "Missing server trace ID");
 assert.ok(api.includes("wantsReport"), "Missing report-mode retrieval");
 assert.ok(app.includes('className = "trace-id"'), "Missing trace ID rendering");
-assert.ok(app.indexOf("retrieving evidence") < app.indexOf('fetch("/api/retrieve"'), "Loading state must render before retrieval");
+const handleQuestionSource = app.slice(app.indexOf("async function handleQuestion"), app.indexOf("function setProfile"));
+assert.ok(handleQuestionSource.indexOf("appendChild(loading)") < handleQuestionSource.indexOf("await requestServerAnswer"), "Loading state must render before retrieval");
 
 console.log(`Smoke checks passed: ${requiredRoutes.length} routes, 5 interactive systems, responsive layout.`);

@@ -233,6 +233,7 @@ function updateTrace(answer) {
   $(".confidence-bar span").style.width = answer.confidence;
   $(".trace-stats").innerHTML = `<span>${answer.chunks}</span><span>${answer.sources}</span><span>${answer.abstained ? "1.1s" : "1.8s"}</span>`;
   const timelineDetails = $$(".timeline-item small");
+  if (timelineDetails[0]) timelineDetails[0].textContent = `Retrieval: ${answer.retrievalMode || "local"}`;
   const traceHeading = $(".trace-heading");
   let traceId = $(".trace-id", traceHeading);
   if (!traceId) {
@@ -259,6 +260,33 @@ function updateTrace(answer) {
   }
 }
 
+async function requestServerAnswer(question, traceId, timeoutMs = 8000) {
+  const controller = new AbortController();
+  const timeout = new Promise((_, reject) => {
+    const timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error("Retrieval timed out"));
+    }, timeoutMs);
+    timer.unref?.();
+  });
+  const request = fetch("/api/retrieve", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    signal: controller.signal,
+    body: JSON.stringify({
+      question,
+      sources: state.sources.filter((source) => source.content).slice(0, 25),
+      profile: state.profile,
+      topK: state.settings.topK,
+      traceId
+    })
+  });
+  const response = await Promise.race([request, timeout]);
+  if (!response.ok) throw new Error(`Retrieval failed with ${response.status}`);
+  const remote = await response.json();
+  return { ...remote, text: remote.text || remote.answer, traceId: remote.traceId || traceId, retrievalMode: "server" };
+}
+
 async function handleQuestion(question) {
   const clean = question.trim();
   if (!clean) return;
@@ -274,24 +302,14 @@ async function handleQuestion(question) {
   const searchableSources = state.sources.filter((source) => source.content).slice(0, 25);
   if (state.settings.serverRetrieval !== false && searchableSources.length) {
     try {
-      const response = await fetch("/api/retrieve", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          question: clean,
-          sources: searchableSources,
-          profile: state.profile,
-          topK: state.settings.topK,
-          traceId
-        })
-      });
-      if (response.ok) {
-        const remote = await response.json();
-        answer = { ...remote, text: remote.text || remote.answer, traceId: remote.traceId || traceId };
-      }
+      answer = await requestServerAnswer(clean, traceId);
     } catch {
       answer = answerFor(clean);
+      answer.traceId = traceId;
+      answer.retrievalMode = "local fallback";
     }
+  } else {
+    answer.retrievalMode = "local";
   }
   const confidence = Number.parseInt(answer.confidence, 10);
   if (state.profile === "recall") {
