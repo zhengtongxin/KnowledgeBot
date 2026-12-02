@@ -40,6 +40,7 @@ const state = {
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+const escapeHtml = (value) => String(value ?? "").replace(/[&<>\"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[character]));
 
 function openDatabase() {
   return new Promise((resolve, reject) => {
@@ -476,8 +477,9 @@ function addSource(name, type = "PDF", content = "") {
   const list = $("#source-list");
   const row = document.createElement("div");
   row.className = "source-row";
-  row.innerHTML = `<div class="source-icon ${type.toLowerCase()}">${type}</div><div><b>${name}</b><small>${source.detail}</small></div><span class="badge warning">Processing</span><button class="source-delete" data-source-id="${source.id}" aria-label="Delete ${name}">×</button>`;
+  row.innerHTML = `<div class="source-icon ${escapeHtml(type.toLowerCase())}">${escapeHtml(type)}</div><div><b>${escapeHtml(name)}</b><small>${escapeHtml(source.detail)}</small></div><span class="badge warning">Processing</span><button class="source-delete" data-source-id="${escapeHtml(source.id)}" aria-label="Delete ${escapeHtml(name)}">×</button>`;
   list.prepend(row);
+  addSourceContextButton(row, source);
   $(".count-chip").textContent = state.sourceCount;
   updateSuggestions();
   renderSourceHealth();
@@ -500,8 +502,9 @@ function renderSources() {
   state.sources.slice().reverse().forEach((source) => {
     const row = document.createElement("div");
     row.className = "source-row";
-    row.innerHTML = `<div class="source-icon ${source.type.toLowerCase()}">${source.type}</div><div><b>${source.name}</b><small>${source.detail}</small></div><span class="badge ${source.status === "Indexed" ? "success" : "warning"}">${source.status}</span><button class="source-delete" data-source-id="${source.id}" aria-label="Delete ${source.name}">×</button>`;
+    row.innerHTML = `<div class="source-icon ${escapeHtml(source.type.toLowerCase())}">${escapeHtml(source.type)}</div><div><b>${escapeHtml(source.name)}</b><small>${escapeHtml(source.detail)}</small></div><span class="badge ${source.status === "Indexed" ? "success" : "warning"}">${escapeHtml(source.status)}</span><button class="source-delete" data-source-id="${escapeHtml(source.id)}" aria-label="Delete ${escapeHtml(source.name)}">×</button>`;
     list.prepend(row);
+    addSourceContextButton(row, source);
   });
   $(".count-chip").textContent = state.sourceCount;
 }
@@ -521,6 +524,44 @@ function renderSourceHealth() {
   const score = contexts.length ? Math.round((complete / contexts.length) * 100) : 100;
   const missingReview = contexts.filter((context) => !context.reviewDate).length;
   panel.innerHTML = `<div class="panel-header"><div><h2>Context health</h2><p>Provenance and data quality are prerequisites for trustworthy retrieval.</p></div><strong class="health-score">${score}%</strong></div><div class="health-bar"><span style="width:${score}%"></span></div><div class="health-foot"><span>${complete}/${contexts.length || 0} sources fully attributed</span><span>${missingReview} review dates missing</span></div>`;
+}
+
+function addSourceContextButton(row, source) {
+  const button = document.createElement("button");
+  button.className = "source-context-button";
+  button.dataset.sourceContext = source.id;
+  button.setAttribute("aria-label", `Edit context metadata for ${source.name}`);
+  button.textContent = "ⓘ";
+  row.querySelector(".source-delete")?.insertAdjacentElement("beforebegin", button) || row.appendChild(button);
+}
+
+function openSourceContextEditor(sourceId) {
+  const source = state.sources.find((item) => item.id === sourceId);
+  if (!source || $("#context-backdrop")) return;
+  const backdrop = document.createElement("div");
+  backdrop.className = "confirm-backdrop";
+  backdrop.id = "context-backdrop";
+  const context = source.context || {};
+  backdrop.innerHTML = `<div class="modal context-modal" role="dialog" aria-modal="true" aria-labelledby="context-title"><button class="modal-close" data-close-context>×</button><div class="eyebrow">Source provenance</div><h2 id="context-title">${escapeHtml(source.name)}</h2><p>Attribute this source so retrieval can weigh authority, freshness and data boundaries.</p><div class="context-form"><label>Owner<input id="context-owner" name="owner" autocomplete="off" value="${escapeHtml(context.owner || "")}" /></label><label>Authority<select id="context-authority" name="authority"><option value="authoritative">Authoritative</option><option value="approved">Approved</option><option value="draft">Draft</option><option value="deprecated">Deprecated</option></select></label><label>Classification<select id="context-classification" name="classification"><option value="public">Public</option><option value="internal">Internal</option><option value="confidential">Confidential</option><option value="restricted">Restricted</option></select></label><label>Review date<input id="context-review-date" name="reviewDate" type="date" value="${escapeHtml(context.reviewDate || "")}" /></label></div><div class="confirm-actions"><button class="secondary-button" data-close-context>Cancel</button><button class="primary-button" data-save-context>Save context</button></div></div>`;
+  document.body.appendChild(backdrop);
+  trapFocus(backdrop);
+  $("#context-authority", backdrop).value = context.authority || "draft";
+  $("#context-classification", backdrop).value = context.classification || "internal";
+  backdrop.addEventListener("click", (event) => {
+    if (event.target === backdrop || event.target.closest("[data-close-context]")) backdrop.remove();
+    if (event.target.closest("[data-save-context]")) {
+      source.context = {
+        owner: $("#context-owner", backdrop).value.trim().slice(0, 120) || "Workspace owner",
+        authority: $("#context-authority", backdrop).value,
+        classification: $("#context-classification", backdrop).value,
+        reviewDate: $("#context-review-date", backdrop).value
+      };
+      saveState();
+      renderSourceHealth();
+      backdrop.remove();
+      showToast("Source context saved");
+    }
+  });
 }
 
 function updateSuggestions() {
@@ -1374,6 +1415,11 @@ function setupInteractions() {
     showToast("Accepted files queued for processing");
   });
   $("#source-list").addEventListener("click", (event) => {
+    const contextButton = event.target.closest("[data-source-context]");
+    if (contextButton) {
+      openSourceContextEditor(contextButton.dataset.sourceContext);
+      return;
+    }
     const button = event.target.closest("[data-source-id]");
     if (!button) return;
     const sourceIndex = state.sources.findIndex((item) => item.id === button.dataset.sourceId);

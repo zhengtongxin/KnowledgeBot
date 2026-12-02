@@ -114,5 +114,7 @@ assert.ok(app.includes("function addFDEPlaybookDocs"), "Missing FDE playbook doc
 assert.ok(app.includes("function queueReview"), "Missing human review queue");
 assert.ok(app.includes("data-review-action"), "Missing human review controls");
 assert.ok(app.includes("function switchBotConversation"), "Missing per-bot memory namespace");
+assert.ok(app.includes("function openSourceContextEditor"), "Missing provenance metadata editor");
+assert.ok(app.includes("const escapeHtml"), "Missing user content escaping");
 
 console.log(`Smoke checks passed: ${requiredRoutes.length} routes, 5 interactive systems, responsive layout.`);

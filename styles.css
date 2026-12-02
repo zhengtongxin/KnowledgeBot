@@ -325,6 +325,15 @@ select:focus-visible {
   color: var(--danger);
   background: rgba(255, 141, 148, .1);
 }
+.source-context-button {
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--cyan);
+  background: rgba(125, 216, 255, .08);
+}
+.source-context-button:hover { background: rgba(125, 216, 255, .16); }
 .ingestion-progress { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; margin-top: 18px; padding-top: 17px; border-top: 1px solid var(--line); }
 .context-health { margin-top: 14px; }
 .health-score { color: var(--lime); font-size: 22px; font-variant-numeric: tabular-nums; }
@@ -578,6 +587,17 @@ select:focus-visible {
 .confirm-dialog p { color: var(--muted); line-height: 1.6; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 21px; }
 .confirm-actions .danger-button { width: auto; margin: 0; }
+.context-modal { width: min(520px, 100%); }
+.context-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 20px 0; }
+.context-form label { display: grid; gap: 7px; color: var(--muted); font-size: 10px; }
+.context-form input, .context-form select {
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  color: var(--text);
+  background: rgba(4, 14, 25, .42);
+}
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 @media (max-width: 1100px) {
   .sidebar { width: 215px; min-width: 215px; }
