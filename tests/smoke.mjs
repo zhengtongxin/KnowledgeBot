@@ -93,7 +93,7 @@ assert.ok(!app.includes("console.log"), "Debug logging found");
 assert.ok(html.includes('rel="manifest"'), "Missing PWA manifest");
 assert.ok(JSON.parse(manifest).display === "standalone", "Manifest is not installable");
 assert.ok(serviceWorker.includes("CACHE_NAME"), "Missing offline cache");
-assert.ok(serviceWorker.includes("knowledgebot-studio-v3"), "Missing cache version bump");
+assert.ok(serviceWorker.includes("knowledgebot-studio-v4"), "Missing cache version bump");
 assert.ok(html.includes('rel="canonical"'), "Missing canonical URL");
 assert.ok(robots.includes("Sitemap:"), "Missing sitemap discovery");
 assert.ok(sitemap.includes("knowledgebot-studio.vercel.app"), "Missing sitemap URL");
