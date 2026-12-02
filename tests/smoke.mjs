@@ -38,6 +38,7 @@ assert.ok(app.includes("const lightweight"), "Missing storage fallback");
 assert.ok(app.includes("addAccessibilityEnhancements"), "Missing accessibility enhancements");
 assert.ok(app.includes("addChatProfileControl"), "Missing chat retrieval profile control");
 assert.ok(app.includes("async function requestServerAnswer"), "Missing retrieval timeout handler");
+assert.ok(app.includes("queryId === state.querySequence"), "Missing concurrent query trace guard");
 assert.ok(app.includes('pipeline.setAttribute("aria-label"'), "Missing pipeline keyboard label");
 assert.ok(app.includes('pipeline.setAttribute("role", "region")'), "Missing pipeline region role");
 assert.ok(app.includes("data-export-workspace"), "Missing workspace export");

@@ -28,6 +28,7 @@ const state = {
   sourceCount: 18,
   sources: [],
   messages: [],
+  querySequence: 0,
   settings: { topK: 24, rerank: true, abstain: true, serverRetrieval: true }
 };
 
@@ -290,6 +291,7 @@ async function requestServerAnswer(question, traceId, timeoutMs = 8000) {
 async function handleQuestion(question) {
   const clean = question.trim();
   if (!clean) return;
+  const queryId = ++state.querySequence;
   renderMessage("user", clean);
   const loading = document.createElement("div");
   loading.className = "message bot-message";
@@ -333,8 +335,10 @@ async function handleQuestion(question) {
     renderMessage("bot", answer.text, meta);
     state.messages.push({ role: "bot", text: answer.text, meta });
     saveState();
-    updateTrace(answer);
-    showToast(answer.abstained ? "Trace saved · insufficient evidence" : "Trace saved · answer grounded");
+    if (queryId === state.querySequence) {
+      updateTrace(answer);
+      showToast(answer.abstained ? "Trace saved · insufficient evidence" : "Trace saved · answer grounded");
+    }
   }, 160);
 }
 
