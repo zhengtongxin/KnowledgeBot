@@ -447,6 +447,12 @@ function addAccessibilityEnhancements() {
   document.body.prepend(skip);
   $("#toast")?.setAttribute("aria-live", "polite");
   $("#chat-messages")?.setAttribute("aria-live", "polite");
+  const pipeline = $(".pipeline");
+  if (pipeline) {
+    pipeline.tabIndex = 0;
+    pipeline.setAttribute("role", "region");
+    pipeline.setAttribute("aria-label", "Knowledge processing pipeline");
+  }
 }
 
 function setupInteractions() {

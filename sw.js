@@ -1,4 +1,4 @@
-const CACHE_NAME = "knowledgebot-studio-v1";
+const CACHE_NAME = "knowledgebot-studio-v2";
 const APP_SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/favicon.svg", "/manifest.json"];
 
 self.addEventListener("install", (event) => {
@@ -16,15 +16,12 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      const network = fetch(event.request).then((response) => {
-        if (response.ok && new URL(event.request.url).origin === self.location.origin) {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
-        }
-        return response;
-      });
-      return cached || network;
-    })
+    fetch(event.request).then((response) => {
+      if (response.ok && new URL(event.request.url).origin === self.location.origin) {
+        const copy = response.clone();
+        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+      }
+      return response;
+    }).catch(() => caches.match(event.request))
   );
 });

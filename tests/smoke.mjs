@@ -33,6 +33,8 @@ assert.ok(app.includes("${state.settings.topK} candidates"), "Missing settings-a
 assert.ok(app.includes("popstate"), "Missing browser history navigation");
 assert.ok(app.includes("const lightweight"), "Missing storage fallback");
 assert.ok(app.includes("addAccessibilityEnhancements"), "Missing accessibility enhancements");
+assert.ok(app.includes('pipeline.setAttribute("aria-label"'), "Missing pipeline keyboard label");
+assert.ok(app.includes('pipeline.setAttribute("role", "region")'), "Missing pipeline region role");
 
 assert.ok(css.includes("@media (max-width: 780px)"), "Missing mobile layout rules");
 assert.ok(css.includes("color-scheme: dark"), "Missing dark form color scheme");
@@ -42,5 +44,6 @@ assert.ok(!app.includes("console.log"), "Debug logging found");
 assert.ok(html.includes('rel="manifest"'), "Missing PWA manifest");
 assert.ok(JSON.parse(manifest).display === "standalone", "Manifest is not installable");
 assert.ok(serviceWorker.includes("CACHE_NAME"), "Missing offline cache");
+assert.ok(serviceWorker.includes("knowledgebot-studio-v2"), "Missing cache version bump");
 
 console.log(`Smoke checks passed: ${requiredRoutes.length} routes, 5 interactive systems, responsive layout.`);
