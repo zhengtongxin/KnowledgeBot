@@ -97,6 +97,7 @@ function closeModal() {
 
 function addSource(name, type = "PDF", content = "") {
   state.sourceCount += 1;
+  const wordCount = content.trim() ? content.trim().split(/\s+/).length : 0;
   const source = {
     id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
     name,
@@ -115,7 +116,7 @@ function addSource(name, type = "PDF", content = "") {
   $(".count-chip").textContent = state.sourceCount;
   setTimeout(() => {
     source.status = "Indexed";
-    source.detail = "Indexed just now · ready to search";
+    source.detail = wordCount ? `Indexed just now · ${wordCount.toLocaleString()} words · ready to search` : "Indexed just now · ready to search";
     saveState();
     const badge = $(".badge", row);
     if (badge) {
