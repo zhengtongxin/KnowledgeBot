@@ -955,12 +955,15 @@ function renderEvaluationSet() {
 }
 
 function findTextEvidence(question, sources = state.sources) {
-  const terms = question.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2);
+  const terms = question.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2).map((term) => term.endsWith("s") ? term.slice(0, -1) : term);
   if (!terms.length) return null;
   let best = null;
   sources.forEach((source) => {
     if (!source.content) return;
-    const sentences = source.content.split(/(?<=[.!?])\s+/).filter(Boolean);
+    const sentences = source.content.split(/\n+/)
+      .flatMap((line) => line.replace(/^\s*[-•]\s*/, "").split(/(?<=[.!?])\s+/))
+      .map((sentence) => sentence.trim())
+      .filter(Boolean);
     sentences.forEach((sentence) => {
       const normalized = sentence.toLowerCase();
       const score = terms.reduce((total, term) => total + (normalized.includes(term) ? 1 : 0), 0);

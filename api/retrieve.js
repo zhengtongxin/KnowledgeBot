@@ -18,7 +18,13 @@ const CONCEPT_VARIANTS = {
   support: ["help", "ticket", "service"],
   onboarding: ["setup", "getting-started", "introduction"],
   renewal: ["renew", "subscription", "anniversary"],
-  policy: ["rule", "guideline", "standard"]
+  policy: ["rule", "guideline", "standard"],
+  role: ["position", "job", "title"],
+  company: ["employer", "organization"],
+  degree: ["education", "university", "bachelor", "economics"],
+  build: ["built", "founded", "created", "developed"],
+  experience: ["career", "work"],
+  skill: ["capability", "programming", "scripting"]
 };
 const CONCEPT_LOOKUP = Object.entries(CONCEPT_VARIANTS).reduce((lookup, [canonical, variants]) => {
   lookup[canonical] = canonical;
@@ -119,8 +125,8 @@ function sourceWeight(source) {
 
 function sentencesFor(content) {
   return String(content || "")
-    .replace(/\s+/g, " ")
-    .split(/(?<=[.!?])\s+/)
+    .split(/\n+/)
+    .flatMap((line) => line.replace(/^\s*[-•]\s*/, "").split(/(?<=[.!?])\s+/))
     .map((sentence) => sentence.trim())
     .filter(Boolean);
 }

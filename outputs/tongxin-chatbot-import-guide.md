@@ -1,12 +1,13 @@
 # Tongxin Public Profile Assistant
 
-This workspace contains a share-safe chatbot generated from:
+This workspace contains a profile chatbot generated from:
 
 - Tongxin's public LinkedIn URL
+- The user-provided LinkedIn profile export, with contact details excluded
 - Verified public GitHub profile signals
 - KnowledgeBot Studio project facts
 
-The LinkedIn profile page redirected to an authentication wall during creation, so no unverified LinkedIn biography, employment history, education, skills, or contact details were added.
+The source includes verified career experience, measurable achievements, education, skills, and certifications. Email addresses and physical street addresses are excluded from the share-safe package.
 
 ## Import into KnowledgeBot Studio
 
