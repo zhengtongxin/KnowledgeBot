@@ -555,7 +555,7 @@ function openWorkspaceSwitcher() {
   const backdrop = document.createElement("div");
   backdrop.className = "confirm-backdrop";
   backdrop.id = "workspace-backdrop";
-  backdrop.innerHTML = `<div class="modal workspace-modal" role="dialog" aria-modal="true" aria-labelledby="workspace-title"><button class="modal-close" data-close-workspace>×</button><div class="eyebrow">Workspace</div><h2 id="workspace-title">Switch workspace</h2><p>Each workspace keeps separate sources, chatbots, memory and evaluation feedback.</p><div id="workspace-list" class="workspace-list"></div><form id="workspace-create-form" class="workspace-create-form"><input id="workspace-new-name" name="workspaceName" placeholder="New workspace name…" autocomplete="off" required /><button class="primary-button compact" type="submit">Create workspace</button></form></div>`;
+  backdrop.innerHTML = `<div class="modal workspace-modal" role="dialog" aria-modal="true" aria-labelledby="workspace-title"><button class="modal-close" data-close-workspace>×</button><div class="eyebrow">Workspace</div><h2 id="workspace-title">Switch workspace</h2><p>Each workspace keeps separate sources, chatbots, memory and evaluation feedback.</p><div id="workspace-list" class="workspace-list"></div><form id="workspace-create-form" class="workspace-create-form"><input id="workspace-new-name" name="workspaceName" placeholder="New workspace name…" autocomplete="off" required /><button class="primary-button compact" type="submit">Create workspace</button></form><div class="workspace-management"><form id="workspace-rename-form" class="workspace-create-form"><input id="workspace-current-name" name="workspaceName" autocomplete="off" value="${escapeHtml(state.workspaceName)}" /><button class="secondary-button compact" type="submit">Rename current</button></form>${state.workspaceId === "default" ? "" : `<button class="danger-button" data-delete-workspace>Delete current workspace</button>`}</div></div>`;
   document.body.appendChild(backdrop);
   trapFocus(backdrop);
   const list = $("#workspace-list", backdrop);
@@ -584,6 +584,36 @@ function openWorkspaceSwitcher() {
     index.activeWorkspaceId = id;
     writeWorkspaceIndex(index);
     window.location.reload();
+  });
+  $("#workspace-rename-form", backdrop).addEventListener("submit", (event) => {
+    event.preventDefault();
+    const name = $("#workspace-current-name", backdrop).value.trim().slice(0, 80);
+    if (!name) return;
+    const index = readWorkspaceIndex();
+    index.workspaces[state.workspaceId].name = name;
+    state.workspaceName = name;
+    writeWorkspaceIndex(index);
+    saveState();
+    renderWorkspaceIdentity();
+    backdrop.remove();
+    showToast("Workspace renamed");
+  });
+  $("[data-delete-workspace]", backdrop)?.addEventListener("click", () => {
+    backdrop.remove();
+    confirmDestructive(
+      "Delete this workspace?",
+      "This removes the workspace state and its local sources from this browser. Other workspaces remain untouched.",
+      "Delete Workspace",
+      async () => {
+        await clearSourceContents();
+        const index = readWorkspaceIndex();
+        delete index.workspaces[state.workspaceId];
+        index.activeWorkspaceId = "default";
+        localStorage.removeItem(workspaceStateKey());
+        writeWorkspaceIndex(index);
+        window.location.reload();
+      }
+    );
   });
 }
 

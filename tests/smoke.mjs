@@ -120,5 +120,7 @@ assert.ok(app.includes("goldenCases"), "Missing golden evaluation feedback loop"
 assert.ok(app.includes("messagesByBot: { ...state.messagesByBot"), "Missing memory-aware workspace backup");
 assert.ok(app.includes("function openWorkspaceSwitcher"), "Missing workspace switcher");
 assert.ok(app.includes("function sourceStorageKey"), "Missing workspace source namespace");
+assert.ok(app.includes("data-delete-workspace"), "Missing workspace deletion control");
+assert.ok(app.includes("workspace-rename-form"), "Missing workspace rename control");
 
 console.log(`Smoke checks passed: ${requiredRoutes.length} routes, 5 interactive systems, responsive layout.`);
