@@ -6,14 +6,16 @@ const handler = require("../api/retrieve.js");
 
 const originalFetch = globalThis.fetch;
 const originalEnv = { ...process.env };
-process.env.EMBEDDING_API_URL = "https://gateway.example/v1/embeddings";
+process.env.EMBEDDING_API_URL = "https://ai-gateway.vercel.sh/v1/embeddings";
 process.env.AI_GATEWAY_API_KEY = "gateway-key";
-process.env.EMBEDDING_MODEL = "alibaba/qwen3-embedding-0.6b";
+process.env.EMBEDDING_MODEL = "alibaba/qwen3-embedding-8b";
+process.env.EMBEDDING_PROVIDER_ORDER = "nebius,deepinfra";
 
 globalThis.fetch = async (url, options) => {
   const body = JSON.parse(options.body);
-  assert.equal(url, "https://gateway.example/v1/embeddings");
-  assert.equal(body.model, "alibaba/qwen3-embedding-0.6b");
+  assert.equal(url, "https://ai-gateway.vercel.sh/v1/embeddings");
+  assert.equal(body.model, "alibaba/qwen3-embedding-8b");
+  assert.deepEqual(body.providerOptions.gateway.order, ["nebius", "deepinfra"]);
   assert.ok(Array.isArray(body.input) && body.input.length === 2);
   return new Response(JSON.stringify({
     data: body.input.map((_, index) => ({ embedding: index === 0 ? [0, 1, 0] : [0, 1, 0] }))
@@ -41,7 +43,7 @@ await handler({
 assert.equal(response.statusCode, 200);
 assert.equal(response.body.trace.vector.used, true);
 assert.equal(response.body.trace.vector.configured, true);
-assert.equal(response.body.trace.vector.model, "alibaba/qwen3-embedding-0.6b");
+assert.equal(response.body.trace.vector.model, "alibaba/qwen3-embedding-8b");
 
 globalThis.fetch = originalFetch;
 Object.assign(process.env, originalEnv);

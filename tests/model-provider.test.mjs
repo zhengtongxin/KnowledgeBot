@@ -9,9 +9,10 @@ const originalEnv = { ...process.env };
 process.env.AI_GATEWAY_API_KEY = "test-key";
 process.env.AI_GATEWAY_BASE_URL = "https://gateway.example/v1";
 process.env.GPT_OSS_MODEL = "openai/gpt-oss-20b";
-process.env.EMBEDDING_API_URL = "https://embedding.example/v1/embeddings";
+process.env.EMBEDDING_API_URL = "https://ai-gateway.vercel.sh/v1/embeddings";
 process.env.EMBEDDING_API_KEY = "embed-key";
 process.env.EMBEDDING_MODEL = "bge-m3";
+process.env.EMBEDDING_PROVIDER_ORDER = "nebius,deepinfra";
 
 let lastRequest;
 globalThis.fetch = async (url, options) => {
@@ -37,6 +38,7 @@ assert.deepEqual(lastRequest.body.messages.slice(1, 3).map((message) => message.
 const embedding = await embedWithOpenSource("Tongxin works on AI.");
 assert.deepEqual(embedding, [0.1, 0.2, 0.3]);
 assert.equal(lastRequest.body.model, "bge-m3");
+assert.deepEqual(lastRequest.body.providerOptions.gateway.order, ["nebius", "deepinfra"]);
 
 const batch = await embedBatchWithOpenSource(["Tongxin works on AI.", "A second source"]);
 assert.deepEqual(batch, [[0.1, 0.2, 0.3], [0.1, 0.2, 0.3]]);
