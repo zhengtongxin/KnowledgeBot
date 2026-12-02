@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 
-const [html, css, app, manifest, serviceWorker] = await Promise.all([
+const [html, css, app, manifest, serviceWorker, robots, sitemap] = await Promise.all([
   readFile(new URL("../index.html", import.meta.url), "utf8"),
   readFile(new URL("../styles.css", import.meta.url), "utf8"),
   readFile(new URL("../app.js", import.meta.url), "utf8"),
   readFile(new URL("../manifest.json", import.meta.url), "utf8"),
-  readFile(new URL("../sw.js", import.meta.url), "utf8")
+  readFile(new URL("../sw.js", import.meta.url), "utf8"),
+  readFile(new URL("../robots.txt", import.meta.url), "utf8"),
+  readFile(new URL("../sitemap.xml", import.meta.url), "utf8")
 ]);
 const api = await readFile(new URL("../api/retrieve.js", import.meta.url), "utf8");
 
@@ -49,6 +51,9 @@ assert.ok(html.includes('rel="manifest"'), "Missing PWA manifest");
 assert.ok(JSON.parse(manifest).display === "standalone", "Manifest is not installable");
 assert.ok(serviceWorker.includes("CACHE_NAME"), "Missing offline cache");
 assert.ok(serviceWorker.includes("knowledgebot-studio-v2"), "Missing cache version bump");
+assert.ok(html.includes('rel="canonical"'), "Missing canonical URL");
+assert.ok(robots.includes("Sitemap:"), "Missing sitemap discovery");
+assert.ok(sitemap.includes("knowledgebot-studio.vercel.app"), "Missing sitemap URL");
 assert.ok(api.includes("function retrieveEvidence"), "Missing server retrieval API");
 assert.ok(app.includes('fetch("/api/retrieve"'), "Missing client retrieval API integration");
 assert.ok(app.includes("remote.text || remote.answer"), "Missing API response mapping");
