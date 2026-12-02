@@ -506,7 +506,7 @@ function addSourceFilterControl() {
   input.setAttribute("aria-label", "Filter sources");
   input.addEventListener("input", () => {
     const query = input.value.toLowerCase();
-    syncSourceFilter(input.value);
+    syncSourceFilter(input.value, false);
     $$("#source-list .source-row").forEach((row) => {
       row.hidden = !row.textContent.toLowerCase().includes(query);
     });

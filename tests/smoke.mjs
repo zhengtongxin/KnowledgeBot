@@ -55,6 +55,7 @@ assert.ok(app.includes('architectureMap.setAttribute("role", "region")'), "Missi
 assert.ok(app.includes("function setDocumentTab"), "Missing deep-linked documentation tabs");
 assert.ok(app.includes("function syncSourceFilter"), "Missing URL-synced source filtering");
 assert.ok(app.includes('submitButton.disabled = true'), "Missing submit loading state");
+assert.ok(app.includes("syncSourceFilter(input.value, false)"), "Missing history-safe filter updates");
 assert.ok(app.includes("data-export-workspace"), "Missing workspace export");
 assert.ok(app.includes("data-import-workspace"), "Missing workspace import");
 
