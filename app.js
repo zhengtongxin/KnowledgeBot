@@ -156,7 +156,10 @@ function saveState() {
   } catch {
     const compact = {
       ...snapshot,
-      sources: state.sources.map((source) => ({ ...source, content: source.content.slice(0, 20000) }))
+      sources: state.sources.map((source) => ({
+        ...source,
+        content: typeof source.content === "string" ? source.content.slice(0, 20000) : ""
+      }))
     };
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(compact));
@@ -165,6 +168,37 @@ function saveState() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(lightweight));
     }
   }
+}
+
+function normalizeWorkspaceBackup(imported) {
+  const sources = imported.sources.map((source, index) => ({
+    id: String(source?.id || `import-${Date.now().toString(36)}-${index}`),
+    name: String(source?.name || `Imported source ${index + 1}`).slice(0, 160),
+    type: ["TXT", "PDF", "DB", "AUD", "API", "URL"].includes(source?.type) ? source.type : "TXT",
+    status: ["Processing", "Indexed", "Synced", "Live"].includes(source?.status) ? source.status : "Indexed",
+    detail: String(source?.detail || "Imported from workspace backup").slice(0, 240),
+    content: typeof source?.content === "string" ? source.content.slice(0, 200000) : "",
+    persistedInDb: false
+  }));
+  const messages = imported.messages.map((message) => ({
+    role: message?.role === "user" ? "user" : "bot",
+    text: String(message?.text || "").slice(0, 20000),
+    meta: String(message?.meta || "restored").slice(0, 80)
+  })).filter((message) => message.text);
+  const settings = imported.settings || {};
+  const sourceCount = Number(imported.sourceCount);
+  return {
+    profile: profileData[imported.profile] ? imported.profile : "balanced",
+    sources,
+    messages,
+    sourceCount: Number.isFinite(sourceCount) && sourceCount >= 0 ? Math.floor(sourceCount) : 18 + sources.length,
+    settings: {
+      topK: [12, 24, 48].includes(Number(settings.topK)) ? Number(settings.topK) : 24,
+      rerank: settings.rerank !== false,
+      abstain: settings.abstain !== false,
+      serverRetrieval: settings.serverRetrieval !== false
+    }
+  };
 }
 
 function loadState() {
@@ -795,11 +829,12 @@ function openSettings() {
     try {
       const imported = JSON.parse(await file.text());
       if (!Array.isArray(imported.sources) || !Array.isArray(imported.messages)) throw new Error("Invalid backup");
-      state.profile = profileData[imported.profile] ? imported.profile : "balanced";
-      state.sources = imported.sources;
-      state.messages = imported.messages;
-      state.sourceCount = Number(imported.sourceCount) || 18 + imported.sources.length;
-      state.settings = { topK: 24, rerank: true, abstain: true, serverRetrieval: true, ...(imported.settings || {}) };
+      const normalized = normalizeWorkspaceBackup(imported);
+      state.profile = normalized.profile;
+      state.sources = normalized.sources;
+      state.messages = normalized.messages;
+      state.sourceCount = normalized.sourceCount;
+      state.settings = normalized.settings;
       saveState();
       await Promise.all(state.sources.filter((source) => source.content).map((source) => (
         saveSourceContent(source).catch(() => { state.databaseAvailable = false; })
