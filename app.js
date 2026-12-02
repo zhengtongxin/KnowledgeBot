@@ -98,6 +98,7 @@ function closeModal() {
 function addSource(name, type = "PDF", content = "") {
   state.sourceCount += 1;
   const source = {
+    id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
     name,
     type,
     status: "Processing",
@@ -109,7 +110,7 @@ function addSource(name, type = "PDF", content = "") {
   const list = $("#source-list");
   const row = document.createElement("div");
   row.className = "source-row";
-  row.innerHTML = `<div class="source-icon ${type.toLowerCase()}">${type}</div><div><b>${name}</b><small>${source.detail}</small></div><span class="badge warning">Processing</span>`;
+  row.innerHTML = `<div class="source-icon ${type.toLowerCase()}">${type}</div><div><b>${name}</b><small>${source.detail}</small></div><span class="badge warning">Processing</span><button class="source-delete" data-source-id="${source.id}" aria-label="Delete ${name}">×</button>`;
   list.prepend(row);
   $(".count-chip").textContent = state.sourceCount;
   setTimeout(() => {
@@ -131,7 +132,7 @@ function renderSources() {
   state.sources.slice().reverse().forEach((source) => {
     const row = document.createElement("div");
     row.className = "source-row";
-    row.innerHTML = `<div class="source-icon ${source.type.toLowerCase()}">${source.type}</div><div><b>${source.name}</b><small>${source.detail}</small></div><span class="badge ${source.status === "Indexed" ? "success" : "warning"}">${source.status}</span>`;
+    row.innerHTML = `<div class="source-icon ${source.type.toLowerCase()}">${source.type}</div><div><b>${source.name}</b><small>${source.detail}</small></div><span class="badge ${source.status === "Indexed" ? "success" : "warning"}">${source.status}</span><button class="source-delete" data-source-id="${source.id}" aria-label="Delete ${source.name}">×</button>`;
     list.prepend(row);
   });
   $(".count-chip").textContent = state.sourceCount;
@@ -476,6 +477,17 @@ function setupInteractions() {
       addSource(file.name, readable ? "TXT" : "PDF", content);
     }
     showToast("Files queued for processing");
+  });
+  $("#source-list").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-source-id]");
+    if (!button) return;
+    const source = state.sources.find((item) => item.id === button.dataset.sourceId);
+    state.sources = state.sources.filter((item) => item.id !== button.dataset.sourceId);
+    state.sourceCount = Math.max(0, state.sourceCount - 1);
+    saveState();
+    button.closest(".source-row")?.remove();
+    $(".count-chip").textContent = state.sourceCount;
+    showToast(`${source?.name || "Source"} deleted locally`);
   });
 }
 

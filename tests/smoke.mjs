@@ -22,6 +22,7 @@ for (const id of ["chat-form", "chat-input", "source-list", "profile-control", "
 for (const feature of ["function openSearch", "function openSettings", "function exportReport", "function exportTraces", "function findTextEvidence", "function handleQuestion"]) {
   assert.ok(app.includes(feature), `Missing feature: ${feature}`);
 }
+assert.ok(app.includes("data-source-id"), "Missing source deletion control");
 
 assert.ok(css.includes("@media (max-width: 780px)"), "Missing mobile layout rules");
 assert.ok(html.includes("aria-label=\"Primary navigation\""), "Missing navigation accessibility label");
