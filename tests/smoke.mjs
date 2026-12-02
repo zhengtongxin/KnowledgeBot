@@ -40,6 +40,7 @@ assert.ok(app.includes("data-import-workspace"), "Missing workspace import");
 
 assert.ok(css.includes("@media (max-width: 780px)"), "Missing mobile layout rules");
 assert.ok(css.includes("color-scheme: dark"), "Missing dark form color scheme");
+assert.ok(css.includes("prefers-reduced-motion"), "Missing reduced-motion support");
 assert.ok(html.includes("aria-label=\"Primary navigation\""), "Missing navigation accessibility label");
 assert.ok(!html.includes("TODO"), "Unresolved TODO found");
 assert.ok(!app.includes("console.log"), "Debug logging found");
