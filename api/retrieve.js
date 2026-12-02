@@ -211,7 +211,7 @@ function retrieveEvidence(question, sources, options = {}) {
     sources: `${sourceCount} ${sourceCount === 1 ? "source" : "sources"}`,
     chunks: `${Math.max(3, evidence.length + 2)} chunks`,
     evidenceSource: best?.sourceName,
-    abstained: weak && profile === "precision",
+    abstained: weak,
     trace: {
       profile,
       candidateDepth: topK,

@@ -1073,10 +1073,11 @@ function answerFor(question, sources = state.sources) {
     };
   }
   return {
-    text: "I found a few relevant signals across the workspace, but I need a more specific question to give you a reliable answer. Try asking about retention, customer research, billing, account data, or the latest product policy.",
-    confidence: "76%",
-    sources: "3 sources",
-    chunks: "8 chunks"
+    text: "I do not have enough high-confidence evidence to answer that reliably under the selected retrieval profile.",
+    confidence: "58%",
+    sources: "0 sources",
+    chunks: "3 chunks",
+    abstained: true
   };
 }
 

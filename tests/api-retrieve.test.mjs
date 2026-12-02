@@ -26,6 +26,12 @@ const precision = retrieveEvidence("What is the office seating policy?", sources
 assert.equal(precision.abstained, true);
 assert.match(precision.answer, /enough high-confidence evidence/);
 
+const balancedWeak = retrieveEvidence("What is the office seating policy?", sources, {
+  profile: "balanced",
+  topK: 12
+});
+assert.equal(balancedWeak.abstained, true);
+
 const recall = retrieveEvidence("remote Friday work", sources, {
   profile: "recall",
   topK: 48
