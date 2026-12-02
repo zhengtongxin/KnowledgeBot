@@ -35,6 +35,7 @@ assert.ok(app.includes("const lightweight"), "Missing storage fallback");
 assert.ok(app.includes("addAccessibilityEnhancements"), "Missing accessibility enhancements");
 
 assert.ok(css.includes("@media (max-width: 780px)"), "Missing mobile layout rules");
+assert.ok(css.includes("color-scheme: dark"), "Missing dark form color scheme");
 assert.ok(html.includes("aria-label=\"Primary navigation\""), "Missing navigation accessibility label");
 assert.ok(!html.includes("TODO"), "Unresolved TODO found");
 assert.ok(!app.includes("console.log"), "Debug logging found");
