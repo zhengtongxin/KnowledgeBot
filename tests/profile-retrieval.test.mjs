@@ -33,4 +33,18 @@ const companies = ["Xiaomi", "OCBC", "nucon", "JD.com"].filter((company) => care
 assert.ok(companies.length >= 3, `Career synthesis missed coverage: ${companies.join(", ")}`);
 assert.doesNotMatch(careerEvidence, /^Earlier experience$/im);
 
+const currentRole = retrieveEvidence("what is tongxin working as now?", workspace.sources, {
+  profile: "balanced",
+  topK: 24
+});
+assert.match(currentRole.answer, /Platform & AI Automation Engineer/);
+assert.doesNotMatch(currentRole.answer, /OCBC from June 2022/);
+
+const build = retrieveEvidence("what did tongxin build", workspace.sources, {
+  profile: "balanced",
+  topK: 24
+});
+assert.match(build.answer, /Avibe/);
+assert.doesNotMatch(build.answer, /Leaders Developing Leaders|OCBC role timeline/);
+
 console.log("Profile retrieval checks passed: technologies, education, and career synthesis.");

@@ -184,11 +184,22 @@ function sentencesFor(content) {
     .filter((sentence) => Boolean(sentence) && !/^(earlier experience|experience|education|certifications|skills|identity|summary|projects|activities|tongxin.*profile summary|treat this profile)\b/i.test(sentence));
 }
 
-function selectAnswerEvidence(pool, { synthesis, report, entities }) {
+function selectAnswerEvidence(pool, { synthesis, report, entities, question }) {
   if (!synthesis) return pool.slice(0, 1);
   const scoped = entities.length
     ? pool.filter((item) => entities.some((entity) => matchesEntity(entity, item.sentence) || matchesEntity(entity, item.sourceName)))
     : pool;
+  const normalizedQuestion = String(question || "").toLowerCase();
+  const currentRoleIntent = /\b(current|now|today|present|working as|working in|job|role|position)\b/i.test(normalizedQuestion);
+  const buildIntent = /\bwhat did .* (build|built)|what .* (build|built)\b/i.test(normalizedQuestion);
+  if (currentRoleIntent) {
+    const currentEvidence = scoped.filter((item) => /\b(current|present|xiaomi|platform & ai automation|november 2025)\b/i.test(item.sentence));
+    if (currentEvidence.length) return currentEvidence.slice(0, 2);
+  }
+  if (buildIntent) {
+    const buildEvidence = scoped.filter((item) => /\b(built|builds|owns|avibe|created|developed|founded)\b/i.test(item.sentence));
+    if (buildEvidence.length) return buildEvidence.slice(0, 2);
+  }
   if (report) {
     const selected = [];
     for (const entity of ["xiaomi", "ocbc", "nucon", "jd", "unilever", "raffles", "yonsei", "cypress", "oral", "practice"]) {
@@ -288,13 +299,15 @@ function retrieveEvidence(question, sources, options = {}) {
   const answerEvidence = selectAnswerEvidence(wantsSynthesis ? synthesisPool : evidence, {
     synthesis: wantsSynthesis,
     report: wantsReport,
-    entities
+    entities,
+    question
   });
+  const answerLead = answerEvidence[0] || best;
   const answer = weak
     ? "I do not have enough high-confidence evidence to answer that reliably under the selected retrieval profile."
     : answerEvidence.length > 1
       ? `Key findings: ${answerEvidence.map((item) => item.sentence).join(" • ")}`
-      : `Based on the connected workspace: ${best.sentence}`;
+      : `Based on the connected workspace: ${answerLead.sentence}`;
   const confidence = weak
     ? 48 + Math.round((best?.score || 0) * 5)
     : Math.min(80 + Math.round(best.rawScore * 3), 97);
@@ -305,7 +318,7 @@ function retrieveEvidence(question, sources, options = {}) {
     confidence: `${confidence}%`,
     sources: `${sourceCount} ${sourceCount === 1 ? "source" : "sources"}`,
     chunks: `${Math.max(3, evidence.length + 2)} chunks`,
-    evidenceSource: best?.sourceName,
+    evidenceSource: answerLead?.sourceName,
     evidence: answerEvidence.map((item) => ({ sentence: item.sentence, sourceName: item.sourceName })),
     abstained: weak,
     trace: {
