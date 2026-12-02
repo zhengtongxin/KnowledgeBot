@@ -43,13 +43,27 @@ function showToast(message) {
 }
 
 function saveState() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({
+  const snapshot = {
     profile: state.profile,
     sources: state.sources,
     messages: state.messages,
     sourceCount: state.sourceCount,
     settings: state.settings
-  }));
+  };
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+  } catch {
+    const compact = {
+      ...snapshot,
+      sources: state.sources.map((source) => ({ ...source, content: source.content.slice(0, 20000) }))
+    };
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(compact));
+    } catch {
+      const lightweight = { ...snapshot, sources: state.sources.map(({ content, ...source }) => source) };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(lightweight));
+    }
+  }
 }
 
 function loadState() {
