@@ -54,6 +54,7 @@ assert.ok(app.includes('fetch("/api/retrieve"'), "Missing client retrieval API i
 assert.ok(app.includes("remote.text || remote.answer"), "Missing API response mapping");
 assert.ok(app.includes("retrievalTrace.retainedEvidence"), "Missing live retrieval trace rendering");
 assert.ok(api.includes("traceId"), "Missing server trace ID");
+assert.ok(api.includes("wantsReport"), "Missing report-mode retrieval");
 assert.ok(app.includes('className = "trace-id"'), "Missing trace ID rendering");
 
 console.log(`Smoke checks passed: ${requiredRoutes.length} routes, 5 interactive systems, responsive layout.`);

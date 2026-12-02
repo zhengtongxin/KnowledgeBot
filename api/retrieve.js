@@ -48,15 +48,20 @@ function retrieveEvidence(question, sources, options = {}) {
   const evidence = candidates.slice(0, topK).filter((item) => item.score >= threshold);
   const best = evidence[0] || null;
   const weak = !best || best.score < 2;
+  const wantsReport = /\b(summar(y|ize)|report|overview|compare|analysis)\b/i.test(question);
+  const reportEvidence = evidence.slice(0, Math.min(3, Math.max(2, evidence.length)));
+  const answer = weak
+    ? "I do not have enough high-confidence evidence to answer that reliably under the selected retrieval profile."
+    : wantsReport && reportEvidence.length > 1
+      ? `Key findings: ${reportEvidence.map((item) => item.sentence).join(" • ")}`
+      : `Based on the connected workspace: ${best.sentence}`;
   const confidence = weak
     ? 48 + Math.round((best?.score || 0) * 5)
     : Math.min(80 + Math.round(best.score * 4), 97);
   const sourceCount = weak ? Math.min(evidence.length + 1, 3) : Math.min(Math.ceil(evidence.length / 2), 6);
 
   return {
-    answer: weak
-      ? "I do not have enough high-confidence evidence to answer that reliably under the selected retrieval profile."
-      : `Based on the connected workspace: ${best.sentence}`,
+    answer,
     confidence: `${confidence}%`,
     sources: `${sourceCount} ${sourceCount === 1 ? "source" : "sources"}`,
     chunks: `${Math.max(3, evidence.length + 2)} chunks`,

@@ -33,4 +33,11 @@ const recall = retrieveEvidence("remote Friday work", sources, {
 assert.equal(recall.trace.profile, "recall");
 assert.ok(recall.trace.retainedEvidence > 0);
 
+const report = retrieveEvidence("Summarize the remote work policy", [{
+  name: "remote-policy.txt",
+  content: "Employees may work remotely every Friday. Remote work does not require manager approval. The remote work policy keeps the office open for optional collaboration."
+}], { profile: "recall", topK: 24 });
+assert.match(report.answer, /^Key findings:/);
+assert.match(report.answer, /does not require manager approval/i);
+
 console.log("API retrieval checks passed: grounded answer, Precision abstention, Recall coverage.");
