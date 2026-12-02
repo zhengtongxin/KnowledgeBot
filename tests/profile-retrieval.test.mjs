@@ -32,6 +32,8 @@ const careerEvidence = career.evidence.map((item) => item.sentence).join("\n");
 const companies = ["Xiaomi", "OCBC", "nucon", "JD.com"].filter((company) => careerEvidence.includes(company));
 assert.ok(companies.length >= 3, `Career synthesis missed coverage: ${companies.join(", ")}`);
 assert.doesNotMatch(careerEvidence, /^Earlier experience$/im);
+assert.equal(career.sources, "2 sources");
+assert.equal(career.chunks, `${career.evidence.length} chunks`);
 
 const currentRole = retrieveEvidence("what is tongxin working as now?", workspace.sources, {
   profile: "balanced",

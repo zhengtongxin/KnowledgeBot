@@ -108,6 +108,8 @@ const report = retrieveEvidence("Summarize the remote work policy", [{
 }], { profile: "recall", topK: 24 });
 assert.match(report.answer, /^Key findings:/);
 assert.match(report.answer, /does not require manager approval/i);
+assert.equal(report.sources, "1 source");
+assert.equal(report.chunks, "3 chunks");
 
 const entityRanked = retrieveEvidence("What OCBC technologies did Tongxin use?", [
   { name: "avibe.txt", content: "Tongxin built Avibe and uses automation." },

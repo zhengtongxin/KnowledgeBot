@@ -328,13 +328,13 @@ function retrieveEvidence(question, sources, options = {}) {
   const confidence = weak
     ? 48 + Math.round((best?.score || 0) * 5)
     : Math.min(80 + Math.round(best.rawScore * 3), 97);
-  const sourceCount = weak ? Math.min(evidence.length + 1, 3) : Math.min(Math.ceil(evidence.length / 2), 6);
+  const uniqueSourceCount = new Set(answerEvidence.map((item) => item.sourceName)).size;
 
   return {
     answer,
     confidence: `${confidence}%`,
-    sources: `${sourceCount} ${sourceCount === 1 ? "source" : "sources"}`,
-    chunks: `${Math.max(3, evidence.length + 2)} chunks`,
+    sources: `${uniqueSourceCount} ${uniqueSourceCount === 1 ? "source" : "sources"}`,
+    chunks: `${answerEvidence.length} chunk${answerEvidence.length === 1 ? "" : "s"}`,
     evidenceSource: answerLead?.sourceName,
     evidence: answerEvidence.map((item) => ({ sentence: item.sentence, sourceName: item.sourceName })),
     abstained: weak,

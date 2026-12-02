@@ -126,6 +126,7 @@ assert.ok(app.includes("const renderRichText"), "Missing safe Markdown rendering
 assert.ok(app.includes("messages: messages.slice(-8)"), "Missing conversation history in retrieval requests");
 assert.ok(api.includes("currentRoleIntent"), "Missing intent-specific deterministic evidence selection");
 assert.ok(api.includes("function dedupeAnswerEvidence"), "Missing deterministic answer deduplication");
+assert.ok(api.includes("const uniqueSourceCount"), "Missing truthful source counts");
 assert.ok(app.includes("goldenCases"), "Missing golden evaluation feedback loop");
 assert.ok(app.includes("messagesByBot: { ...state.messagesByBot"), "Missing memory-aware workspace backup");
 assert.ok(app.includes("function openWorkspaceSwitcher"), "Missing workspace switcher");
