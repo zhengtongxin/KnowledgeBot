@@ -233,6 +233,14 @@ function updateTrace(answer) {
   $(".confidence-bar span").style.width = answer.confidence;
   $(".trace-stats").innerHTML = `<span>${answer.chunks}</span><span>${answer.sources}</span><span>${answer.abstained ? "1.1s" : "1.8s"}</span>`;
   const timelineDetails = $$(".timeline-item small");
+  const traceHeading = $(".trace-heading");
+  let traceId = $(".trace-id", traceHeading);
+  if (!traceId) {
+    traceId = document.createElement("small");
+    traceId.className = "trace-id";
+    traceHeading.appendChild(traceId);
+  }
+  traceId.textContent = `Trace ${answer.traceId || "local"}`;
   const retrievalTrace = answer.trace || {};
   const candidateDepth = retrievalTrace.candidateDepth || state.settings.topK;
   const retainedEvidence = retrievalTrace.retainedEvidence;
@@ -255,7 +263,9 @@ async function handleQuestion(question) {
   const clean = question.trim();
   if (!clean) return;
   renderMessage("user", clean);
+  const traceId = globalThis.crypto?.randomUUID?.() || `kb_${Date.now().toString(36)}`;
   let answer = answerFor(clean);
+  answer.traceId = traceId;
   const searchableSources = state.sources.filter((source) => source.content).slice(0, 25);
   if (state.settings.serverRetrieval !== false && searchableSources.length) {
     try {
@@ -266,12 +276,13 @@ async function handleQuestion(question) {
           question: clean,
           sources: searchableSources,
           profile: state.profile,
-          topK: state.settings.topK
+          topK: state.settings.topK,
+          traceId
         })
       });
       if (response.ok) {
         const remote = await response.json();
-        answer = { ...remote, text: remote.text || remote.answer };
+        answer = { ...remote, text: remote.text || remote.answer, traceId: remote.traceId || traceId };
       }
     } catch {
       answer = answerFor(clean);

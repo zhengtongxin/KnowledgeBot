@@ -92,9 +92,12 @@ function handler(request, response) {
   }));
   const startedAt = Date.now();
   const result = retrieveEvidence(question, sanitizedSources, body);
+  const traceId = typeof body.traceId === "string" && body.traceId.length <= 80
+    ? body.traceId
+    : `kb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
   response.setHeader("Cache-Control", "no-store");
   response.setHeader("X-Content-Type-Options", "nosniff");
-  return response.status(200).json({ ...result, latencyMs: Date.now() - startedAt });
+  return response.status(200).json({ ...result, traceId, latencyMs: Date.now() - startedAt });
 }
 
 module.exports = handler;
