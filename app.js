@@ -248,12 +248,39 @@ function openSearch() {
   backdrop.innerHTML = `<div class="search-dialog"><div class="search-input-wrap"><span>⌕</span><input id="global-search" placeholder="Search pages and actions..." autocomplete="off" /><kbd>ESC</kbd></div><div class="search-results"><button data-search-route="overview">Overview <small>Workspace health and activity</small></button><button data-search-route="knowledge">Knowledge <small>Upload and connect sources</small></button><button data-search-route="chat">Ask the assistant <small>Open grounded chat preview</small></button><button data-search-route="evaluations">Evaluations <small>Measure retrieval and answers</small></button><button data-search-route="traces">Traces <small>Inspect evidence and latency</small></button><button data-search-route="docs">Architecture & docs <small>Read the product spec</small></button></div><div class="search-foot"><span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>↵</kbd> open</span></div></div>`;
   document.body.appendChild(backdrop);
   const input = $("#global-search", backdrop);
+  const items = $$("[data-search-route]", backdrop);
+  let activeIndex = 0;
+  const setActive = (index) => {
+    const visible = items.filter((item) => !item.hidden);
+    if (!visible.length) return;
+    activeIndex = (index + visible.length) % visible.length;
+    items.forEach((item) => item.classList.remove("active"));
+    visible[activeIndex].classList.add("active");
+    visible[activeIndex].scrollIntoView({ block: "nearest" });
+  };
   input.focus();
   input.addEventListener("input", () => {
     const query = input.value.toLowerCase();
-    $$("[data-search-route]", backdrop).forEach((button) => {
+    items.forEach((button) => {
       button.hidden = !button.textContent.toLowerCase().includes(query);
     });
+    setActive(0);
+  });
+  input.addEventListener("keydown", (event) => {
+    const visible = items.filter((item) => !item.hidden);
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActive(activeIndex + 1);
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActive(activeIndex - 1);
+    }
+    if (event.key === "Enter" && visible[activeIndex]) {
+      event.preventDefault();
+      navigate(visible[activeIndex].dataset.searchRoute);
+      backdrop.remove();
+    }
   });
   backdrop.addEventListener("click", (event) => {
     if (event.target === backdrop) backdrop.remove();
@@ -263,6 +290,7 @@ function openSearch() {
       backdrop.remove();
     }
   });
+  setActive(0);
 }
 
 function openSettings() {

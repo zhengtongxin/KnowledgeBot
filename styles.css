@@ -500,7 +500,8 @@ kbd {
   text-align: left;
 }
 .search-results button:hover,
-.search-results button:focus-visible {
+.search-results button:focus-visible,
+.search-results button.active {
   outline: 0;
   background: rgba(200, 243, 107, .1);
 }
