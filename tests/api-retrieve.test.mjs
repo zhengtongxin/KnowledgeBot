@@ -16,6 +16,7 @@ const balanced = retrieveEvidence("Can employees work remotely on Friday?", sour
 });
 assert.match(balanced.answer, /Employees may work remotely every Friday/);
 assert.equal(balanced.evidenceSource, "remote-policy.txt");
+assert.equal(balanced.sources, "1 source");
 assert.equal(balanced.abstained, false);
 
 const precision = retrieveEvidence("What is the office seating policy?", sources, {

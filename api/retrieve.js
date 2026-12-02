@@ -51,13 +51,14 @@ function retrieveEvidence(question, sources, options = {}) {
   const confidence = weak
     ? 48 + Math.round((best?.score || 0) * 5)
     : Math.min(80 + Math.round(best.score * 4), 97);
+  const sourceCount = weak ? Math.min(evidence.length + 1, 3) : Math.min(Math.ceil(evidence.length / 2), 6);
 
   return {
     answer: weak
       ? "I do not have enough high-confidence evidence to answer that reliably under the selected retrieval profile."
       : `Based on the connected workspace: ${best.sentence}`,
     confidence: `${confidence}%`,
-    sources: weak ? `${Math.min(evidence.length + 1, 3)} sources` : `${Math.min(Math.ceil(evidence.length / 2), 6)} sources`,
+    sources: `${sourceCount} ${sourceCount === 1 ? "source" : "sources"}`,
     chunks: `${Math.max(3, evidence.length + 2)} chunks`,
     evidenceSource: best?.sourceName,
     abstained: weak && profile === "precision",
