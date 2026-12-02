@@ -30,7 +30,7 @@ assert.ok(app.includes("data-clear-local"), "Missing local data reset control");
 assert.ok(app.includes('action === "clear-chat"'), "Missing chat reset control");
 assert.ok(app.includes("wordCount"), "Missing ingestion word count");
 assert.ok(app.includes("state.sources.slice(0, 6)"), "Missing source search entries");
-assert.ok(app.includes("${state.settings.topK} candidates"), "Missing settings-aware trace");
+assert.ok(app.includes("${candidateDepth} candidates"), "Missing settings-aware trace");
 assert.ok(app.includes("popstate"), "Missing browser history navigation");
 assert.ok(app.includes("const lightweight"), "Missing storage fallback");
 assert.ok(app.includes("addAccessibilityEnhancements"), "Missing accessibility enhancements");
@@ -52,5 +52,6 @@ assert.ok(serviceWorker.includes("knowledgebot-studio-v2"), "Missing cache versi
 assert.ok(api.includes("function retrieveEvidence"), "Missing server retrieval API");
 assert.ok(app.includes('fetch("/api/retrieve"'), "Missing client retrieval API integration");
 assert.ok(app.includes("remote.text || remote.answer"), "Missing API response mapping");
+assert.ok(app.includes("retrievalTrace.retainedEvidence"), "Missing live retrieval trace rendering");
 
 console.log(`Smoke checks passed: ${requiredRoutes.length} routes, 5 interactive systems, responsive layout.`);
