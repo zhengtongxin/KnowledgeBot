@@ -11,8 +11,45 @@ const STOP_WORDS = new Set([
 
 function termsFor(question) {
   return [...new Set(
-    question.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2 && !STOP_WORDS.has(term))
+    question.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2 && !STOP_WORDS.has(term)).map(stemToken)
   )];
+}
+
+function stemToken(token) {
+  if (token.endsWith("ingly")) return token.slice(0, -5);
+  if (token.endsWith("ing") && token.length > 5) return token.slice(0, -3);
+  if (token.endsWith("edly")) return token.slice(0, -4);
+  if (token.endsWith("ed") && token.length > 4) return token.slice(0, -2);
+  if (token.endsWith("ly") && token.length > 4) return token.slice(0, -2);
+  if (token.endsWith("s") && token.length > 3) return token.slice(0, -1);
+  return token;
+}
+
+function tokensFor(text) {
+  return text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(stemToken);
+}
+
+function countOccurrences(tokens, term) {
+  return tokens.reduce((count, token) => count + (token === term ? 1 : 0), 0);
+}
+
+function documentFrequencies(sources, terms) {
+  const frequencies = new Map(terms.map((term) => [term, 0]));
+  sources.forEach((source) => {
+    const tokens = new Set(tokensFor(String(source?.content || "")));
+    terms.forEach((term) => {
+      if (tokens.has(term)) frequencies.set(term, frequencies.get(term) + 1);
+    });
+  });
+  return frequencies;
+}
+
+function phraseBonus(question, sentence) {
+  const query = question.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const normalized = sentence.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  if (query.length > 8 && normalized.includes(query)) return 5;
+  const questionBigrams = query.split(" ").slice(0, -1).map((word, index, words) => `${word} ${words[index + 1]}`);
+  return questionBigrams.reduce((bonus, bigram) => bonus + (normalized.includes(bigram) ? 1.25 : 0), 0);
 }
 
 function sentencesFor(content) {
@@ -29,25 +66,34 @@ function retrieveEvidence(question, sources, options = {}) {
   const threshold = { recall: 1, balanced: 2, precision: 3 }[profile];
   const topK = Math.max(1, Math.min(Number(options.topK) || 24, 48));
   const candidates = [];
+  const frequencies = documentFrequencies(sources, terms);
+  const documentCount = Math.max(sources.length, 1);
+  const normalizedQuestion = question.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
   for (const source of sources) {
     if (!source || typeof source.content !== "string") continue;
     const sourceName = String(source.name || "Untitled source").slice(0, 160);
     for (const sentence of sentencesFor(source.content)) {
-      const normalized = sentence.toLowerCase();
-      let score = 0;
+      const tokens = tokensFor(sentence);
+      const tokenSet = new Set(tokens);
+      let rawScore = 0;
       for (const term of terms) {
-        if (normalized.includes(term)) score += 1;
-        if (sentence.toLowerCase().includes(term)) score += 0.15;
+        if (!tokenSet.has(term)) continue;
+        const documentFrequency = frequencies.get(term) || 1;
+        const inverseDocumentFrequency = Math.log((documentCount + 1) / (documentFrequency + 1)) + 1;
+        rawScore += Math.min(countOccurrences(tokens, term), 3) * inverseDocumentFrequency * (term.length > 6 ? 1.15 : 1);
       }
-      if (score > 0) candidates.push({ sentence, sourceName, score });
+      rawScore += phraseBonus(normalizedQuestion, sentence);
+      if (sourceName.toLowerCase().includes(normalizedQuestion)) rawScore += 1;
+      const score = rawScore / Math.sqrt(Math.max(tokens.length, 8));
+      if (rawScore > 0) candidates.push({ sentence, sourceName, score, rawScore });
     }
   }
 
   candidates.sort((left, right) => right.score - left.score);
-  const evidence = candidates.slice(0, topK).filter((item) => item.score >= threshold);
+  const evidence = candidates.slice(0, topK).filter((item) => item.rawScore >= threshold);
   const best = evidence[0] || null;
-  const weak = !best || best.score < 2;
+  const weak = !best;
   const wantsReport = /\b(summar(y|ize)|report|overview|compare|analysis)\b/i.test(question);
   const reportEvidence = evidence.slice(0, Math.min(3, Math.max(2, evidence.length)));
   const answer = weak
@@ -57,7 +103,7 @@ function retrieveEvidence(question, sources, options = {}) {
       : `Based on the connected workspace: ${best.sentence}`;
   const confidence = weak
     ? 48 + Math.round((best?.score || 0) * 5)
-    : Math.min(80 + Math.round(best.score * 4), 97);
+    : Math.min(80 + Math.round(best.rawScore * 3), 97);
   const sourceCount = weak ? Math.min(evidence.length + 1, 3) : Math.min(Math.ceil(evidence.length / 2), 6);
 
   return {
@@ -73,7 +119,10 @@ function retrieveEvidence(question, sources, options = {}) {
       candidates: candidates.length,
       retainedEvidence: evidence.length,
       threshold,
-      topScore: best?.score || 0
+      topScore: Number((best?.score || 0).toFixed(3)),
+      rawTopScore: Number((best?.rawScore || 0).toFixed(3)),
+      queryTerms: terms,
+      ranking: "tf-idf+phrase+length-normalized"
     }
   };
 }

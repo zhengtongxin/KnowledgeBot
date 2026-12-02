@@ -32,6 +32,14 @@ const recall = retrieveEvidence("remote Friday work", sources, {
 });
 assert.equal(recall.trace.profile, "recall");
 assert.ok(recall.trace.retainedEvidence > 0);
+assert.equal(recall.trace.ranking, "tf-idf+phrase+length-normalized");
+
+const ranked = retrieveEvidence("remote work policy", [
+  { name: "generic.txt", content: "Work is important for every team." },
+  { name: "remote-policy.txt", content: "The remote work policy allows Friday work." }
+], { profile: "balanced", topK: 24 });
+assert.equal(ranked.evidenceSource, "remote-policy.txt");
+assert.ok(ranked.trace.queryTerms.includes("remote"));
 
 function responseMock() {
   return {
