@@ -1,4 +1,4 @@
-const { generateWithGptOss } = require("../lib/model-provider");
+const { DEFAULT_EMBEDDING_MODEL, embedBatchWithOpenSource, generateWithGptOss } = require("../lib/model-provider");
 
 const STOP_WORDS = new Set([
   "about", "after", "again", "also", "and", "are", "because", "been", "before",
@@ -303,7 +303,39 @@ async function handler(request, response) {
     };
   });
   const startedAt = Date.now();
-  const result = retrieveEvidence(question, sanitizedSources, body);
+  const embeddingModel = body.embeddingModel || process.env.EMBEDDING_MODEL || DEFAULT_EMBEDDING_MODEL;
+  const embeddingConfigured = Boolean(
+    process.env.EMBEDDING_API_URL &&
+    (process.env.EMBEDDING_API_KEY || process.env.AI_GATEWAY_API_KEY)
+  );
+  let queryEmbedding = Array.isArray(body.queryEmbedding) ? body.queryEmbedding.slice(0, 4096) : null;
+  let retrievalSources = sanitizedSources;
+  let embeddingError = null;
+  if (body.policy?.useVectors !== false && (embeddingConfigured || queryEmbedding)) {
+    try {
+      const missingSources = sanitizedSources.filter((source) => !Array.isArray(source.embedding));
+      const inputs = queryEmbedding ? missingSources.map((source) => source.content) : [question, ...missingSources.map((source) => source.content)];
+      const vectors = await embedBatchWithOpenSource(inputs, embeddingModel);
+      if (vectors) {
+        let vectorIndex = 0;
+        if (!queryEmbedding) queryEmbedding = vectors[vectorIndex++] || null;
+        const embeddingBySource = new Map(missingSources.map((source) => [source, vectors[vectorIndex++]]));
+        retrievalSources = sanitizedSources.map((source) => ({
+          ...source,
+          embedding: source.embedding || embeddingBySource.get(source) || undefined
+        }));
+      }
+    } catch (error) {
+      embeddingError = error.message || "Embedding unavailable";
+    }
+  }
+  const result = retrieveEvidence(question, retrievalSources, {
+    ...body,
+    queryEmbedding,
+    embeddingModel
+  });
+  result.trace.vector.configured = embeddingConfigured;
+  if (embeddingError) result.trace.vector.error = embeddingError;
   if (body.policy?.useGptOss !== false) {
     try {
       const generated = await generateWithGptOss({

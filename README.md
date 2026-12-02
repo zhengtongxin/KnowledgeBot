@@ -51,9 +51,9 @@ The production adapter is designed around open-weight GPT-OSS generation and an 
 - `GPT_OSS_MODEL` (default: `openai/gpt-oss-20b`)
 - `EMBEDDING_API_URL`
 - `EMBEDDING_API_KEY`
-- `EMBEDDING_MODEL` (default: `bge-m3`)
+- `EMBEDDING_MODEL` (recommended: `alibaba/qwen3-embedding-0.6b`, an open-weights model available through Vercel AI Gateway)
 
-When `AI_GATEWAY_API_KEY` is absent, the site keeps the deterministic retrieval composer as a safe fallback. When embedding vectors are supplied, `api/retrieve.js` blends cosine similarity with lexical and provenance scoring.
+When `AI_GATEWAY_API_KEY` is absent, the site keeps the deterministic retrieval composer as a safe fallback. When embedding configuration is available, `api/retrieve.js` batches and caches source embeddings, then blends cosine similarity with lexical and provenance scoring.
 
 ## Verification
 

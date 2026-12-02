@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { generateWithGptOss, embedWithOpenSource } = require("../lib/model-provider.js");
+const { embedBatchWithOpenSource, generateWithGptOss, embedWithOpenSource } = require("../lib/model-provider.js");
 
 const originalFetch = globalThis.fetch;
 const originalEnv = { ...process.env };
@@ -29,6 +29,10 @@ assert.equal(lastRequest.body.model, "openai/gpt-oss-20b");
 const embedding = await embedWithOpenSource("Tongxin works on AI.");
 assert.deepEqual(embedding, [0.1, 0.2, 0.3]);
 assert.equal(lastRequest.body.model, "bge-m3");
+
+const batch = await embedBatchWithOpenSource(["Tongxin works on AI.", "A second source"]);
+assert.deepEqual(batch, [[0.1, 0.2, 0.3], [0.1, 0.2, 0.3]]);
+assert.deepEqual(lastRequest.body.input, ["A second source"], "Embedding cache must avoid re-embedding unchanged text");
 
 globalThis.fetch = originalFetch;
 Object.assign(process.env, originalEnv);
