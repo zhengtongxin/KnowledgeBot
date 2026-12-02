@@ -34,6 +34,7 @@ const state = {
   bots: [],
   activeBotId: "acme-assistant",
   reviews: [],
+  goldenCases: [],
   querySequence: 0,
   settings: { topK: 24, rerank: true, abstain: true, serverRetrieval: true, guardrailMode: "enforce", piiRedaction: true }
 };
@@ -157,6 +158,7 @@ function saveState() {
     bots: state.bots,
     activeBotId: state.activeBotId,
     reviews: state.reviews,
+    goldenCases: state.goldenCases,
     sourceCount: state.sourceCount,
     settings: state.settings
   };
@@ -219,6 +221,12 @@ function normalizeWorkspaceBackup(imported) {
     profile: ["recall", "balanced", "precision"].includes(review?.profile) ? review.profile : "balanced",
     createdAt: String(review?.createdAt || new Date().toISOString())
   })) : [];
+  const goldenCases = Array.isArray(imported.goldenCases) ? imported.goldenCases.slice(0, 500).map((item) => ({
+    question: String(item?.question || "").slice(0, 240),
+    expectedSource: String(item?.expectedSource || "").slice(0, 160),
+    profile: ["recall", "balanced", "precision"].includes(item?.profile) ? item.profile : "balanced",
+    createdAt: String(item?.createdAt || new Date().toISOString())
+  })).filter((item) => item.question) : [];
   const settings = imported.settings || {};
   const sourceCount = Number(imported.sourceCount);
   return {
@@ -227,6 +235,7 @@ function normalizeWorkspaceBackup(imported) {
     messages,
     bots,
     reviews,
+    goldenCases,
     activeBotId: String(imported.activeBotId || bots[0]?.id || "acme-assistant"),
     sourceCount: Number.isFinite(sourceCount) && sourceCount >= 0 ? Math.floor(sourceCount) : 18 + sources.length,
     settings: {
@@ -253,6 +262,7 @@ function loadState() {
     state.bots = Array.isArray(saved.bots) ? saved.bots : [];
     state.activeBotId = String(saved.activeBotId || "acme-assistant");
     state.reviews = Array.isArray(saved.reviews) ? saved.reviews : [];
+    state.goldenCases = Array.isArray(saved.goldenCases) ? saved.goldenCases : [];
     state.sourceCount = Number(saved.sourceCount) || 18;
     state.settings = { topK: 24, rerank: true, abstain: true, serverRetrieval: true, guardrailMode: "enforce", piiRedaction: true, ...(saved.settings || {}) };
   } catch {
@@ -263,6 +273,7 @@ function loadState() {
     state.bots = [];
     state.activeBotId = "acme-assistant";
     state.reviews = [];
+    state.goldenCases = [];
     state.sourceCount = 18;
     state.settings = { topK: 24, rerank: true, abstain: true, serverRetrieval: true, guardrailMode: "enforce", piiRedaction: true };
   }
@@ -685,6 +696,7 @@ function queueReview(question, answer) {
     confidence: answer.confidence,
     status: "pending",
     profile: state.profile,
+    evidenceSource: answer.evidenceSource || "",
     createdAt: new Date().toISOString()
   });
   state.reviews = state.reviews.slice(0, 30);
@@ -711,9 +723,15 @@ function renderReviewQueue() {
   pending.forEach((review) => {
     const row = document.createElement("div");
     row.className = "review-row";
-    row.innerHTML = `<div><b>${review.question}</b><small>${review.profile} · ${review.confidence} · ${dateFormat.format(new Date(review.createdAt))}</small></div><div class="review-actions"><button class="primary-button compact" data-review-action="approve" data-review-id="${review.id}">Approve</button><button class="secondary-button compact" data-review-action="dismiss" data-review-id="${review.id}">Dismiss</button></div>`;
+    row.innerHTML = `<div><b>${escapeHtml(review.question)}</b><small>${escapeHtml(review.profile)} · ${escapeHtml(review.confidence)} · ${dateFormat.format(new Date(review.createdAt))}</small></div><div class="review-actions"><button class="primary-button compact" data-review-action="approve" data-review-id="${escapeHtml(review.id)}">Approve</button><button class="secondary-button compact" data-review-action="golden" data-review-id="${escapeHtml(review.id)}">Add to eval</button><button class="secondary-button compact" data-review-action="dismiss" data-review-id="${escapeHtml(review.id)}">Dismiss</button></div>`;
     list.appendChild(row);
   });
+}
+
+function renderEvaluationSet() {
+  const count = 128 + state.goldenCases.length;
+  const target = $(".eval-set > div:first-child b");
+  if (target) target.textContent = String(count);
 }
 
 function findTextEvidence(question, sources = state.sources) {
@@ -1188,6 +1206,7 @@ function openSettings() {
       state.bots = normalized.bots;
       state.activeBotId = normalized.activeBotId;
       state.reviews = normalized.reviews;
+      state.goldenCases = normalized.goldenCases;
       state.sourceCount = normalized.sourceCount;
       state.settings = normalized.settings;
       saveState();
@@ -1314,11 +1333,22 @@ function setupInteractions() {
     if (!button) return;
     const review = state.reviews.find((item) => item.id === button.dataset.reviewId);
     if (!review) return;
-    review.status = button.dataset.reviewAction === "approve" ? "approved" : "dismissed";
+    const action = button.dataset.reviewAction;
+    review.status = action === "approve" ? "approved" : action === "golden" ? "golden" : "dismissed";
     review.reviewedAt = new Date().toISOString();
+    if (action === "golden") {
+      state.goldenCases.unshift({
+        question: review.question,
+        expectedSource: review.evidenceSource || "",
+        profile: review.profile,
+        createdAt: review.reviewedAt
+      });
+      state.goldenCases = state.goldenCases.slice(0, 500);
+    }
     saveState();
     renderReviewQueue();
-    showToast(`Review ${review.status}`);
+    renderEvaluationSet();
+    showToast(action === "golden" ? "Case added to golden evaluation set" : `Review ${review.status}`);
   });
   $(".bot-grid").addEventListener("click", (event) => {
     const chatLink = event.target.closest("[data-bot-chat]");
@@ -1454,6 +1484,7 @@ async function initialize() {
   renderMessages();
   renderGeneratedBots();
   renderReviewQueue();
+  renderEvaluationSet();
   const activeBot = state.bots.find((bot) => bot.id === state.activeBotId);
   if (activeBot) updateChatBotIdentity(activeBot);
   addChatClearControl();
