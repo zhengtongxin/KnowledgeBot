@@ -122,6 +122,7 @@ function retrieveEvidence(question, sources, options = {}) {
         const documentFrequency = frequencies.get(term) || 1;
         const inverseDocumentFrequency = Math.log((documentCount + 1) / (documentFrequency + 1)) + 1;
         rawScore += Math.min(occurrences, 3) * inverseDocumentFrequency * (term.length > 6 ? 1.15 : 1);
+        if (canonicalConcept(term) !== term) rawScore += 1.2 * inverseDocumentFrequency;
       }
       rawScore += phraseBonus(normalizedQuestion, sentence);
       if (sourceName.toLowerCase().includes(normalizedQuestion)) rawScore += 1;

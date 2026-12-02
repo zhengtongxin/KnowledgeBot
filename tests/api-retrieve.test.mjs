@@ -41,6 +41,12 @@ const ranked = retrieveEvidence("remote work policy", [
 assert.equal(ranked.evidenceSource, "remote-policy.txt");
 assert.ok(ranked.trace.queryTerms.includes("remote"));
 
+const concept = retrieveEvidence("What does WFH allow?", [{
+  name: "remote-policy.txt",
+  content: "Employees may work remotely every Friday."
+}], { profile: "balanced", topK: 24 });
+assert.equal(concept.evidenceSource, "remote-policy.txt");
+
 const deduplicated = retrieveEvidence("remote work policy", [{
   name: "duplicate.txt",
   content: "The remote work policy allows Friday work. The remote work policy allows Friday work."
