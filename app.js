@@ -365,11 +365,12 @@ function openSettings() {
   const backdrop = document.createElement("div");
   backdrop.className = "search-backdrop";
   backdrop.id = "settings-backdrop";
-  backdrop.innerHTML = `<div class="modal settings-modal"><button class="modal-close" data-close-settings>×</button><div class="eyebrow">Retrieval controls</div><h2>Shape the answer path.</h2><p>These controls map directly to the production retrieval profile.</p><div class="settings-form"><label class="setting-row"><span>Candidate depth</span><select id="setting-topk"><option value="12">12 · fast</option><option value="24">24 · balanced</option><option value="48">48 · deep</option></select></label><label class="toggle-row"><span><b>Cross-encoder reranking</b><small>Reorder evidence before generation.</small></span><input id="setting-rerank" type="checkbox" /></label><label class="toggle-row"><span><b>Abstain on weak evidence</b><small>Prefer a clear boundary over a guess.</small></span><input id="setting-abstain" type="checkbox" /></label></div><button class="primary-button full" data-save-settings>Save retrieval settings →</button><button class="danger-button full" data-clear-local>Clear all local data</button></div>`;
+  backdrop.innerHTML = `<div class="modal settings-modal"><button class="modal-close" data-close-settings>×</button><div class="eyebrow">Retrieval controls</div><h2>Shape the answer path.</h2><p>These controls map directly to the production retrieval profile.</p><div class="settings-form"><label class="setting-row"><span>Candidate depth</span><select id="setting-topk"><option value="12">12 · fast</option><option value="24">24 · balanced</option><option value="48">48 · deep</option></select></label><label class="toggle-row"><span><b>Cross-encoder reranking</b><small>Reorder evidence before generation.</small></span><input id="setting-rerank" type="checkbox" /></label><label class="toggle-row"><span><b>Abstain on weak evidence</b><small>Prefer a clear boundary over a guess.</small></span><input id="setting-abstain" type="checkbox" /></label></div><button class="primary-button full" data-save-settings>Save retrieval settings →</button><button class="secondary-button full" data-export-workspace>Export local workspace</button><button class="secondary-button full" data-import-workspace>Import workspace</button><input id="workspace-import" type="file" accept="application/json" hidden /><button class="danger-button full" data-clear-local>Clear all local data</button></div>`;
   document.body.appendChild(backdrop);
   $("#setting-topk", backdrop).value = String(state.settings.topK);
   $("#setting-rerank", backdrop).checked = state.settings.rerank;
   $("#setting-abstain", backdrop).checked = state.settings.abstain;
+  const importInput = $("#workspace-import", backdrop);
   backdrop.addEventListener("click", (event) => {
     if (event.target === backdrop || event.target.closest("[data-close-settings]")) backdrop.remove();
     if (event.target.closest("[data-save-settings]")) {
@@ -385,6 +386,35 @@ function openSettings() {
     if (event.target.closest("[data-clear-local]")) {
       localStorage.removeItem(STORAGE_KEY);
       window.location.reload();
+    }
+    if (event.target.closest("[data-export-workspace]")) {
+      downloadFile("knowledgebot-workspace.json", JSON.stringify({
+        exportedAt: new Date().toISOString(),
+        profile: state.profile,
+        sources: state.sources,
+        messages: state.messages,
+        sourceCount: state.sourceCount,
+        settings: state.settings
+      }, null, 2), "application/json");
+      showToast("Workspace backup downloaded");
+    }
+    if (event.target.closest("[data-import-workspace]")) importInput.click();
+  });
+  importInput.addEventListener("change", async () => {
+    const file = importInput.files[0];
+    if (!file) return;
+    try {
+      const imported = JSON.parse(await file.text());
+      if (!Array.isArray(imported.sources) || !Array.isArray(imported.messages)) throw new Error("Invalid backup");
+      state.profile = profileData[imported.profile] ? imported.profile : "balanced";
+      state.sources = imported.sources;
+      state.messages = imported.messages;
+      state.sourceCount = Number(imported.sourceCount) || 18 + imported.sources.length;
+      state.settings = { topK: 24, rerank: true, abstain: true, ...(imported.settings || {}) };
+      saveState();
+      window.location.reload();
+    } catch {
+      showToast("Import failed · invalid workspace backup");
     }
   });
 }

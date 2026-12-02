@@ -35,6 +35,8 @@ assert.ok(app.includes("const lightweight"), "Missing storage fallback");
 assert.ok(app.includes("addAccessibilityEnhancements"), "Missing accessibility enhancements");
 assert.ok(app.includes('pipeline.setAttribute("aria-label"'), "Missing pipeline keyboard label");
 assert.ok(app.includes('pipeline.setAttribute("role", "region")'), "Missing pipeline region role");
+assert.ok(app.includes("data-export-workspace"), "Missing workspace export");
+assert.ok(app.includes("data-import-workspace"), "Missing workspace import");
 
 assert.ok(css.includes("@media (max-width: 780px)"), "Missing mobile layout rules");
 assert.ok(css.includes("color-scheme: dark"), "Missing dark form color scheme");
