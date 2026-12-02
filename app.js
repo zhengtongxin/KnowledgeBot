@@ -221,6 +221,13 @@ function renderMessage(role, text, meta = "") {
   const message = document.createElement("div");
   message.className = `message ${role === "user" ? "user-message" : "bot-message"}`;
   message.innerHTML = `<div class="message-avatar">${role === "user" ? "T" : "✦"}</div><div class="message-content"><div class="message-name">${role === "user" ? "You" : "Acme Assistant"} <small>${meta || "just now"}</small></div><p>${text}</p></div>`;
+  if (role === "bot") {
+    const copy = document.createElement("button");
+    copy.className = "text-button copy-answer";
+    copy.dataset.copyMessage = text;
+    copy.textContent = "Copy answer";
+    $(".message-content", message).appendChild(copy);
+  }
   messages.appendChild(message);
   messages.scrollTop = messages.scrollHeight;
 }
@@ -632,6 +639,13 @@ function setupInteractions() {
     const input = $("#chat-input");
     handleQuestion(input.value);
     input.value = "";
+  });
+  $("#chat-messages").addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-copy-message]");
+    if (!button) return;
+    await navigator.clipboard?.writeText(button.dataset.copyMessage);
+    button.textContent = "Copied";
+    setTimeout(() => { button.textContent = "Copy answer"; }, 1200);
   });
   $$(".suggestions button").forEach((button) => button.addEventListener("click", () => {
     navigate("chat");
