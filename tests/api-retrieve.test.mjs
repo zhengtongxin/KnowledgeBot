@@ -32,7 +32,7 @@ const recall = retrieveEvidence("remote Friday work", sources, {
 });
 assert.equal(recall.trace.profile, "recall");
 assert.ok(recall.trace.retainedEvidence > 0);
-assert.equal(recall.trace.ranking, "tf-idf+phrase+length-normalized");
+assert.equal(recall.trace.ranking, "tf-idf+phrase+length-normalized+provenance");
 
 const ranked = retrieveEvidence("remote work policy", [
   { name: "generic.txt", content: "Work is important for every team." },

@@ -101,6 +101,22 @@ function redactSensitive(value) {
   return { value: output, redactions };
 }
 
+function sourceWeight(source) {
+  const authorityWeights = { authoritative: 1.18, approved: 1.08, draft: 0.92, deprecated: 0.55 };
+  const authority = source?.context?.authority;
+  let weight = authorityWeights[authority] || 1;
+  const reviewDate = Date.parse(source?.context?.reviewDate || "");
+  if (Number.isFinite(reviewDate)) {
+    const ageDays = Math.max(0, (Date.now() - reviewDate) / 86400000);
+    if (ageDays <= 90) weight *= 1.08;
+    else if (ageDays <= 365) weight *= 1;
+    else weight *= 0.88;
+  } else {
+    weight *= 0.94;
+  }
+  return weight;
+}
+
 function sentencesFor(content) {
   return String(content || "")
     .replace(/\s+/g, " ")
@@ -124,6 +140,7 @@ function retrieveEvidence(question, sources, options = {}) {
   for (const source of sources) {
     if (!source || typeof source.content !== "string") continue;
     const sourceName = String(source.name || "Untitled source").slice(0, 160);
+    const provenanceWeight = sourceWeight(source);
     for (const sentence of sentencesFor(source.content)) {
       const signature = sentence.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
       if (seenSentences.has(signature)) {
@@ -144,8 +161,9 @@ function retrieveEvidence(question, sources, options = {}) {
       }
       rawScore += phraseBonus(normalizedQuestion, sentence);
       if (sourceName.toLowerCase().includes(normalizedQuestion)) rawScore += 1;
+      rawScore *= provenanceWeight;
       const score = rawScore / Math.sqrt(Math.max(tokens.length, 8));
-      if (rawScore > 0) candidates.push({ sentence, sourceName, score, rawScore });
+      if (rawScore > 0) candidates.push({ sentence, sourceName, score, rawScore, provenanceWeight });
     }
   }
 
@@ -189,7 +207,11 @@ function retrieveEvidence(question, sources, options = {}) {
       duplicatesSuppressed: duplicatesSuppressed > 0,
       duplicateCount: duplicatesSuppressed,
       checkpoints: ["query.received", "sources.scoped", "evidence.retrieved", "policy.checked", "answer.ready"],
-      ranking: "tf-idf+phrase+length-normalized"
+      provenanceWeights: candidates.slice(0, 8).map((candidate) => ({
+        source: candidate.sourceName,
+        weight: Number(candidate.provenanceWeight.toFixed(3))
+      })),
+      ranking: "tf-idf+phrase+length-normalized+provenance"
     }
   };
 }
