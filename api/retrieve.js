@@ -236,6 +236,21 @@ function selectAnswerEvidence(pool, { synthesis, report, entities, question }) {
   return selected.length ? selected : scoped.slice(0, limit);
 }
 
+function dedupeAnswerEvidence(items) {
+  const selected = [];
+  items.forEach((item) => {
+    const tokens = new Set(tokensFor(item.sentence));
+    const duplicate = selected.some((existing) => {
+      const existingTokens = new Set(tokensFor(existing.sentence));
+      const intersection = [...tokens].filter((token) => existingTokens.has(token)).length;
+      const overlap = intersection / Math.max(Math.min(tokens.size, existingTokens.size), 1);
+      return overlap >= 0.78;
+    });
+    if (!duplicate) selected.push(item);
+  });
+  return selected;
+}
+
 function retrieveEvidence(question, sources, options = {}) {
   const terms = termsFor(question);
   const profile = ["recall", "balanced", "precision"].includes(options.profile) ? options.profile : "balanced";
@@ -296,12 +311,14 @@ function retrieveEvidence(question, sources, options = {}) {
   const wantsSynthesis = wantsReport || /\b(who is|tell me about|background|experience|career|current|now|today|job|working|role|position|what did .* (build|do|achieve|study)|what .* (build|achieve|study)|what roles|what technologies|what tools|how did)\b/i.test(question);
   const entities = requestedEntities(terms);
   const synthesisPool = candidates.slice(0, Math.max(topK, 12)).filter((item) => item.rawScore >= threshold * 0.5);
-  const answerEvidence = selectAnswerEvidence(wantsSynthesis ? synthesisPool : evidence, {
-    synthesis: wantsSynthesis,
-    report: wantsReport,
-    entities,
-    question
-  });
+  const answerEvidence = dedupeAnswerEvidence(
+    selectAnswerEvidence(wantsSynthesis ? synthesisPool : evidence, {
+      synthesis: wantsSynthesis,
+      report: wantsReport,
+      entities,
+      question
+    })
+  );
   const answerLead = answerEvidence[0] || best;
   const answer = weak
     ? "I do not have enough high-confidence evidence to answer that reliably under the selected retrieval profile."

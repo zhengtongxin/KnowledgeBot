@@ -39,6 +39,7 @@ const currentRole = retrieveEvidence("what is tongxin working as now?", workspac
 });
 assert.match(currentRole.answer, /Platform & AI Automation Engineer/);
 assert.doesNotMatch(currentRole.answer, /OCBC from June 2022/);
+assert.equal(currentRole.evidence.length, 1);
 
 const build = retrieveEvidence("what did tongxin build", workspace.sources, {
   profile: "balanced",
