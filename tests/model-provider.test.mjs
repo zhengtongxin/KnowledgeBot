@@ -54,6 +54,16 @@ const retried = await embedBatchWithOpenSource(["Retry after rate limiting"]);
 assert.deepEqual(retried, [[0.4, 0.5, 0.6]]);
 assert.equal(embeddingAttempts, 2, "Rate-limited embeddings must retry");
 
+let batchRequests = 0;
+globalThis.fetch = async (url, options) => {
+  batchRequests += 1;
+  const body = JSON.parse(options.body);
+  return new Response(JSON.stringify({ data: body.input.map(() => ({ embedding: [0.7, 0.8, 0.9] })) }), { status: 200 });
+};
+const splitBatch = await embedBatchWithOpenSource(["a".repeat(5000), "b".repeat(5000)]);
+assert.deepEqual(splitBatch, [[0.7, 0.8, 0.9], [0.7, 0.8, 0.9]]);
+assert.equal(batchRequests, 2, "Large embedding inputs must be split into bounded batches");
+
 globalThis.fetch = originalFetch;
 Object.assign(process.env, originalEnv);
 console.log("Model provider checks passed: GPT-OSS generation and open-source embeddings.");
