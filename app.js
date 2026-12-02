@@ -117,20 +117,16 @@ function initializeWorkspace() {
 }
 
 async function loadDemoWorkspace() {
-  if (state.workspaceId !== "demo-tongxin-profile" || state.sources.length || state.bots.length) return false;
+  if (state.workspaceId !== "demo-tongxin-profile") return false;
   const response = await fetch("/outputs/tongxin-public-profile-workspace.json", { cache: "no-store" });
   if (!response.ok) return false;
   const normalized = normalizeWorkspaceBackup(await response.json());
   state.profile = normalized.profile;
   state.sources = normalized.sources;
-  state.messages = normalized.messages;
-  state.messagesByBot = normalized.messagesByBot;
   state.bots = normalized.bots;
   state.activeBotId = normalized.activeBotId;
-  state.reviews = normalized.reviews;
-  state.goldenCases = normalized.goldenCases;
   state.sourceCount = normalized.sourceCount;
-  state.settings = normalized.settings;
+  state.settings = { ...state.settings, ...normalized.settings };
   saveState();
   await Promise.all(state.sources.filter((source) => source.content).map((source) => saveSourceContent(source)));
   return true;
@@ -995,6 +991,14 @@ function localStem(term) {
   return term.endsWith("s") ? term.slice(0, -1) : term;
 }
 
+const localConceptVariants = {
+  work: ["working", "job", "role", "position"],
+  build: ["built", "founded", "created", "developed"],
+  degree: ["education", "university", "bachelor", "economics"],
+  experience: ["career", "work"],
+  skill: ["capability", "programming", "scripting"]
+};
+
 function findTextEvidenceList(question, sources = state.sources) {
   const terms = question.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2).map(localStem);
   const entityTerms = ["ocbc", "xiaomi", "avibe", "nucon", "nus", "unilever", "yonsei", "raffles", "jd"];
@@ -1010,7 +1014,10 @@ function findTextEvidenceList(question, sources = state.sources) {
       const normalized = sentence.toLowerCase();
       const normalizedStems = normalized.split(/[^a-z0-9]+/).filter(Boolean).map(localStem);
       const normalizedTokens = new Set(normalizedStems);
-      const totalScore = terms.reduce((total, term) => total + (normalizedTokens.has(term) ? 1 : 0), 0)
+      const totalScore = terms.reduce((total, term) => {
+        const variants = [term, ...(localConceptVariants[term] || []).map(localStem)];
+        return total + (variants.some((variant) => normalizedTokens.has(variant)) ? 1 : 0);
+      }, 0)
         + entityTerms.reduce((bonus, entity) => bonus + (terms.includes(entity) && normalized.includes(entity) ? 1 : 0), 0);
       if (totalScore > 0) matches.push({ score: totalScore, sentence, source });
     });

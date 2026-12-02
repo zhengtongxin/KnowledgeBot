@@ -109,6 +109,16 @@ const entityRanked = retrieveEvidence("What OCBC technologies did Tongxin use?",
 ], { profile: "balanced", topK: 24 });
 assert.equal(entityRanked.evidenceSource, "ocbc.txt");
 
+const colloquialRole = retrieveEvidence("what is tongxin working as now?", [
+  { name: "profile.txt", content: "Tongxin's current role is Platform & AI Automation Engineer at Xiaomi Technologies Singapore." }
+], { profile: "balanced", topK: 24 });
+assert.match(colloquialRole.answer, /Platform & AI Automation Engineer/);
+
+const colloquialBuild = retrieveEvidence("what did tongxin build", [
+  { name: "profile.txt", content: "Tongxin built and owns Avibe at Xiaomi Technologies Singapore." }
+], { profile: "balanced", topK: 24 });
+assert.match(colloquialBuild.answer, /Avibe/);
+
 const synthesized = retrieveEvidence("Tell me about Tongxin's experience at OCBC", [
   { name: "profile.txt", content: "Tongxin worked at OCBC as Manager. Tongxin used Apache and OAuth 2.0 at OCBC. Tongxin automated housekeeping for 50 servers at OCBC." }
 ], { profile: "recall", topK: 24 });

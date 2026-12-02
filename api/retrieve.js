@@ -23,12 +23,16 @@ const CONCEPT_VARIANTS = {
   company: ["employer", "organization"],
   degree: ["education", "university", "bachelor", "economics"],
   build: ["built", "founded", "created", "developed"],
+  work: ["working", "job", "role", "position"],
   experience: ["career", "work"],
   skill: ["capability", "programming", "scripting"]
 };
 const CONCEPT_LOOKUP = Object.entries(CONCEPT_VARIANTS).reduce((lookup, [canonical, variants]) => {
-  lookup[canonical] = canonical;
-  variants.forEach((variant) => { lookup[stemToken(variant)] = canonical; });
+  if (!lookup[canonical]) lookup[canonical] = canonical;
+  variants.forEach((variant) => {
+    const key = stemToken(variant);
+    if (!lookup[key]) lookup[key] = canonical;
+  });
   return lookup;
 }, {});
 
@@ -162,9 +166,11 @@ function retrieveEvidence(question, sources, options = {}) {
       const tokens = tokensFor(sentence);
       const tokenSet = new Set(tokens);
       let rawScore = 0;
+      let matchedTermCount = 0;
       for (const term of terms) {
         const occurrences = conceptOccurrences(tokens, term);
         if (!occurrences) continue;
+        matchedTermCount += 1;
         const documentFrequency = frequencies.get(term) || 1;
         const inverseDocumentFrequency = Math.log((documentCount + 1) / (documentFrequency + 1)) + 1;
         rawScore += Math.min(occurrences, 3) * inverseDocumentFrequency * (term.length > 6 ? 1.15 : 1);
@@ -174,13 +180,16 @@ function retrieveEvidence(question, sources, options = {}) {
       if (sourceName.toLowerCase().includes(normalizedQuestion)) rawScore += 1;
       rawScore += entityBonus(terms, sentence);
       rawScore *= provenanceWeight;
+      const queryCoverage = matchedTermCount / Math.max(terms.length, 1);
       const score = rawScore / Math.sqrt(Math.max(tokens.length, 8));
-      if (rawScore > 0) candidates.push({ sentence, sourceName, score, rawScore, provenanceWeight });
+      if (rawScore > 0) candidates.push({ sentence, sourceName, score, rawScore, provenanceWeight, queryCoverage });
     }
   }
 
   candidates.sort((left, right) => right.score - left.score);
-  const evidence = candidates.slice(0, topK).filter((item) => item.rawScore >= threshold);
+  const evidence = candidates.slice(0, topK).filter((item) => (
+    item.rawScore >= threshold || (item.queryCoverage >= 0.5 && item.rawScore >= threshold * 0.75)
+  ));
   const best = evidence[0] || null;
   const weak = !best;
   const wantsReport = /\b(summar(y|ize)|report|overview|compare|analysis)\b/i.test(question);
