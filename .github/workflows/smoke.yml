@@ -18,3 +18,4 @@ jobs:
       - run: node tests/smoke.mjs
       - run: node tests/api-retrieve.test.mjs
       - run: node tests/retrieval-eval.mjs
+      - run: node tests/model-provider.test.mjs

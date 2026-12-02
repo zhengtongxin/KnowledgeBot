@@ -39,7 +39,7 @@ const state = {
   reviews: [],
   goldenCases: [],
   querySequence: 0,
-  settings: { topK: 24, rerank: true, abstain: true, serverRetrieval: true, guardrailMode: "enforce", piiRedaction: true }
+  settings: { topK: 24, rerank: true, abstain: true, serverRetrieval: true, guardrailMode: "enforce", piiRedaction: true, useGptOss: true }
 };
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -358,7 +358,8 @@ function normalizeWorkspaceBackup(imported) {
       abstain: settings.abstain !== false,
       serverRetrieval: settings.serverRetrieval !== false,
       guardrailMode: ["log-only", "enforce"].includes(settings.guardrailMode) ? settings.guardrailMode : "enforce",
-      piiRedaction: settings.piiRedaction !== false
+      piiRedaction: settings.piiRedaction !== false,
+      useGptOss: settings.useGptOss !== false
     }
   };
 }
@@ -378,7 +379,7 @@ function loadState() {
     state.reviews = Array.isArray(saved.reviews) ? saved.reviews : [];
     state.goldenCases = Array.isArray(saved.goldenCases) ? saved.goldenCases : [];
     state.sourceCount = Number(saved.sourceCount) || 18;
-    state.settings = { topK: 24, rerank: true, abstain: true, serverRetrieval: true, guardrailMode: "enforce", piiRedaction: true, ...(saved.settings || {}) };
+    state.settings = { topK: 24, rerank: true, abstain: true, serverRetrieval: true, guardrailMode: "enforce", piiRedaction: true, useGptOss: true, ...(saved.settings || {}) };
   } catch {
     state.profile = "balanced";
     state.sources = [];
@@ -389,7 +390,7 @@ function loadState() {
     state.reviews = [];
     state.goldenCases = [];
     state.sourceCount = 18;
-    state.settings = { topK: 24, rerank: true, abstain: true, serverRetrieval: true, guardrailMode: "enforce", piiRedaction: true };
+    state.settings = { topK: 24, rerank: true, abstain: true, serverRetrieval: true, guardrailMode: "enforce", piiRedaction: true, useGptOss: true };
   }
 }
 
@@ -453,6 +454,7 @@ function updateFormMetadata() {
     ["#setting-server-retrieval", { name: "serverRetrieval", autocomplete: "off" }],
     ["#setting-guardrail-mode", { name: "guardrailMode", autocomplete: "off" }],
     ["#setting-pii-redaction", { name: "piiRedaction", autocomplete: "off" }],
+    ["#setting-use-gptoss", { name: "useGptOss", autocomplete: "off" }],
     ["#workspace-import", { name: "workspaceBackup", autocomplete: "off" }]
   ]);
   fields.forEach((attributes, selector) => {
@@ -993,14 +995,16 @@ function localStem(term) {
 
 const localConceptVariants = {
   work: ["working", "job", "role", "position"],
+  job: ["work", "role", "position", "current"],
   build: ["built", "founded", "created", "developed"],
   degree: ["education", "university", "bachelor", "economics"],
   experience: ["career", "work"],
   skill: ["capability", "programming", "scripting"]
 };
+const localStopWords = new Set(["what", "which", "who", "how", "why", "when", "where", "is", "are", "was", "were", "did", "does", "do", "done", "tell", "about", "give", "please", "would", "could", "can", "me", "my", "the", "a", "an", "of", "at", "to", "for", "and", "or", "good", "bad", "many"]);
 
 function findTextEvidenceList(question, sources = state.sources) {
-  const terms = question.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2).map(localStem);
+  const terms = question.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2 && !localStopWords.has(term)).map(localStem);
   const entityTerms = ["ocbc", "xiaomi", "avibe", "nucon", "nus", "unilever", "yonsei", "raffles", "jd"];
   if (!terms.length) return [];
   const matches = [];
@@ -1035,7 +1039,12 @@ function answerFor(question, sources = state.sources) {
   const evidence = matches[0];
   if (evidence) {
     const wantsSynthesis = /\b(who is|tell me about|background|experience|career|what did .* (build|do|achieve)|what .* (build|achieve)|what roles|what technologies|how did)\b/i.test(question);
-    const answerEvidence = wantsSynthesis ? matches.slice(0, 3) : [evidence];
+    const requestedEntities = ["ocbc", "xiaomi", "avibe", "nucon", "nus", "unilever", "yonsei", "raffles", "jd", "oral", "maxillofacial", "practice", "cypress"]
+      .filter((entity) => question.toLowerCase().includes(entity));
+    const scopedMatches = requestedEntities.length
+      ? matches.filter((item) => requestedEntities.some((entity) => item.sentence.toLowerCase().includes(entity) || item.source.name.toLowerCase().includes(entity)))
+      : matches;
+    const answerEvidence = wantsSynthesis ? (scopedMatches.length ? scopedMatches : matches).slice(0, 3) : [evidence];
     const answerText = answerEvidence.length > 1
       ? `Key findings: ${answerEvidence.map((item) => item.sentence.trim()).join(" • ")}`
       : `Based on the connected workspace: ${evidence.sentence.trim()}`;
@@ -1163,7 +1172,8 @@ async function requestServerAnswer(question, traceId, timeoutMs = 8000, sources 
       traceId,
       policy: {
         mode: state.settings.guardrailMode,
-        piiRedaction: state.settings.piiRedaction
+        piiRedaction: state.settings.piiRedaction,
+        useGptOss: state.settings.useGptOss
       }
     })
   });
@@ -1431,6 +1441,11 @@ function openSettings() {
   piiLabel.innerHTML = `<span><b>PII redaction</b><small>Redact emails, phone numbers, IDs and secrets before retrieval.</small></span><input id="setting-pii-redaction" type="checkbox" />`;
   settingsForm.appendChild(piiLabel);
   $("#setting-pii-redaction", backdrop).checked = state.settings.piiRedaction !== false;
+  const gptOssLabel = document.createElement("label");
+  gptOssLabel.className = "toggle-row";
+  gptOssLabel.innerHTML = `<span><b>GPT-OSS generation</b><small>Use open-weights GPT-OSS for answer generation when the enterprise provider is configured.</small></span><input id="setting-use-gptoss" type="checkbox" />`;
+  settingsForm.appendChild(gptOssLabel);
+  $("#setting-use-gptoss", backdrop).checked = state.settings.useGptOss !== false;
   updateFormMetadata();
   const storageUsage = document.createElement("div");
   storageUsage.className = "storage-usage";
@@ -1448,7 +1463,8 @@ function openSettings() {
         abstain: $("#setting-abstain", backdrop).checked,
         serverRetrieval: $("#setting-server-retrieval", backdrop).checked,
         guardrailMode: $("#setting-guardrail-mode", backdrop).value,
-        piiRedaction: $("#setting-pii-redaction", backdrop).checked
+        piiRedaction: $("#setting-pii-redaction", backdrop).checked,
+        useGptOss: $("#setting-use-gptoss", backdrop).checked
       };
       saveState();
       backdrop.remove();

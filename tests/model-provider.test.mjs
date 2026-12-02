@@ -1,0 +1,35 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const { generateWithGptOss, embedWithOpenSource } = require("../lib/model-provider.js");
+
+const originalFetch = globalThis.fetch;
+const originalEnv = { ...process.env };
+process.env.AI_GATEWAY_API_KEY = "test-key";
+process.env.AI_GATEWAY_BASE_URL = "https://gateway.example/v1";
+process.env.GPT_OSS_MODEL = "openai/gpt-oss-20b";
+process.env.EMBEDDING_API_URL = "https://embedding.example/v1/embeddings";
+process.env.EMBEDDING_API_KEY = "embed-key";
+process.env.EMBEDDING_MODEL = "bge-m3";
+
+let lastRequest;
+globalThis.fetch = async (url, options) => {
+  lastRequest = { url, options, body: JSON.parse(options.body) };
+  if (url.includes("gateway.example")) {
+    return new Response(JSON.stringify({ choices: [{ message: { content: "GPT-OSS ready" } }], usage: { total_tokens: 12 } }), { status: 200 });
+  }
+  return new Response(JSON.stringify({ data: [{ embedding: [0.1, 0.2, 0.3] }] }), { status: 200 });
+};
+
+const generated = await generateWithGptOss({ question: "Who is Tongxin?", evidence: [{ sourceName: "profile", sentence: "Tongxin works on AI." }] });
+assert.equal(generated.text, "GPT-OSS ready");
+assert.equal(lastRequest.body.model, "openai/gpt-oss-20b");
+
+const embedding = await embedWithOpenSource("Tongxin works on AI.");
+assert.deepEqual(embedding, [0.1, 0.2, 0.3]);
+assert.equal(lastRequest.body.model, "bge-m3");
+
+globalThis.fetch = originalFetch;
+Object.assign(process.env, originalEnv);
+console.log("Model provider checks passed: GPT-OSS generation and open-source embeddings.");

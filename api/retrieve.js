@@ -1,7 +1,9 @@
+const { generateWithGptOss } = require("../lib/model-provider");
+
 const STOP_WORDS = new Set([
   "about", "after", "again", "also", "and", "are", "because", "been", "before",
-  "being", "between", "both", "can", "could", "does", "doing", "down", "each",
-  "for", "from", "further", "had", "has", "have", "having", "how", "into", "its",
+  "being", "between", "both", "can", "could", "does", "doing", "did", "done", "down", "each", "good", "bad", "many",
+  "for", "from", "further", "had", "has", "have", "having", "how", "into", "its", "tell", "about", "give", "please", "would",
   "itself", "just", "more", "most", "not", "now", "off", "once", "only", "other",
   "our", "ours", "out", "over", "own", "same", "should", "some", "such", "than",
   "that", "the", "their", "theirs", "them", "then", "there", "these", "they",
@@ -127,9 +129,27 @@ function sourceWeight(source) {
   return weight;
 }
 
+function cosineSimilarity(left, right) {
+  if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length || !left.length) return 0;
+  let dot = 0;
+  let leftNorm = 0;
+  let rightNorm = 0;
+  for (let index = 0; index < left.length; index += 1) {
+    dot += Number(left[index] || 0) * Number(right[index] || 0);
+    leftNorm += Number(left[index] || 0) ** 2;
+    rightNorm += Number(right[index] || 0) ** 2;
+  }
+  return leftNorm && rightNorm ? dot / (Math.sqrt(leftNorm) * Math.sqrt(rightNorm)) : 0;
+}
+
 function entityBonus(questionTerms, sentence) {
-  const entities = ["ocbc", "xiaomi", "avibe", "nucon", "nus", "unilever", "yonsei", "raffles", "jd"];
+  const entities = ["ocbc", "xiaomi", "avibe", "nucon", "nus", "unilever", "yonsei", "raffles", "jd", "oral", "maxillofacial", "practice", "cypress"];
   return entities.reduce((bonus, entity) => bonus + (questionTerms.includes(entity) && sentence.toLowerCase().includes(entity) ? 1.5 : 0), 0);
+}
+
+function requestedEntities(questionTerms) {
+  return ["ocbc", "xiaomi", "avibe", "nucon", "nus", "unilever", "yonsei", "raffles", "jd", "oral", "maxillofacial", "practice", "cypress"]
+    .filter((entity) => questionTerms.includes(entity));
 }
 
 function sentencesFor(content) {
@@ -157,7 +177,7 @@ function retrieveEvidence(question, sources, options = {}) {
     const sourceName = String(source.name || "Untitled source").slice(0, 160);
     const provenanceWeight = sourceWeight(source);
     for (const sentence of sentencesFor(source.content)) {
-      const signature = sentence.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+      const signature = `${sourceName.toLowerCase()}:${sentence.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()}`;
       if (seenSentences.has(signature)) {
         duplicatesSuppressed += 1;
         continue;
@@ -179,10 +199,12 @@ function retrieveEvidence(question, sources, options = {}) {
       rawScore += phraseBonus(normalizedQuestion, sentence);
       if (sourceName.toLowerCase().includes(normalizedQuestion)) rawScore += 1;
       rawScore += entityBonus(terms, sentence);
+      const vectorScore = cosineSimilarity(options.queryEmbedding, source.embedding);
+      rawScore += vectorScore * 2.2;
       rawScore *= provenanceWeight;
       const queryCoverage = matchedTermCount / Math.max(terms.length, 1);
       const score = rawScore / Math.sqrt(Math.max(tokens.length, 8));
-      if (rawScore > 0) candidates.push({ sentence, sourceName, score, rawScore, provenanceWeight, queryCoverage });
+      if (rawScore > 0) candidates.push({ sentence, sourceName, score, rawScore, provenanceWeight, queryCoverage, vectorScore });
     }
   }
 
@@ -194,7 +216,11 @@ function retrieveEvidence(question, sources, options = {}) {
   const weak = !best;
   const wantsReport = /\b(summar(y|ize)|report|overview|compare|analysis)\b/i.test(question);
   const wantsSynthesis = wantsReport || /\b(who is|tell me about|background|experience|career|what did .* (build|do|achieve)|what .* (build|achieve)|what roles|what technologies|how did)\b/i.test(question);
-  const answerEvidence = wantsSynthesis ? evidence.slice(0, 3) : [best].filter(Boolean);
+  const entities = requestedEntities(terms);
+  const scopedEvidence = entities.length
+    ? evidence.filter((item) => entities.some((entity) => item.sentence.toLowerCase().includes(entity) || item.sourceName.toLowerCase().includes(entity)))
+    : evidence;
+  const answerEvidence = wantsSynthesis ? (scopedEvidence.length ? scopedEvidence : evidence).slice(0, 3) : [best].filter(Boolean);
   const answer = weak
     ? "I do not have enough high-confidence evidence to answer that reliably under the selected retrieval profile."
     : answerEvidence.length > 1
@@ -211,6 +237,7 @@ function retrieveEvidence(question, sources, options = {}) {
     sources: `${sourceCount} ${sourceCount === 1 ? "source" : "sources"}`,
     chunks: `${Math.max(3, evidence.length + 2)} chunks`,
     evidenceSource: best?.sourceName,
+    evidence: answerEvidence.map((item) => ({ sentence: item.sentence, sourceName: item.sourceName })),
     abstained: weak,
     trace: {
       profile,
@@ -233,12 +260,17 @@ function retrieveEvidence(question, sources, options = {}) {
         source: candidate.sourceName,
         weight: Number(candidate.provenanceWeight.toFixed(3))
       })),
+      vector: {
+        used: Boolean(options.queryEmbedding && sources.some((source) => Array.isArray(source.embedding))),
+        model: options.embeddingModel || process.env.EMBEDDING_MODEL || "bge-m3",
+        topScore: Number((candidates[0]?.vectorScore || 0).toFixed(3))
+      },
       ranking: "tf-idf+phrase+length-normalized+provenance"
     }
   };
 }
 
-function handler(request, response) {
+async function handler(request, response) {
   if (request.method !== "POST") {
     response.setHeader("Allow", "POST");
     return response.status(405).json({ error: "Method not allowed" });
@@ -261,6 +293,7 @@ function handler(request, response) {
     return {
       name: typeof source.name === "string" ? source.name : "Untitled source",
       content: policyMode === "enforce" ? redacted.value : rawContent,
+      embedding: Array.isArray(source.embedding) ? source.embedding.slice(0, 4096) : undefined,
       context: source.context && typeof source.context === "object" ? {
         owner: String(source.context.owner || "").slice(0, 120),
         authority: String(source.context.authority || "").slice(0, 40),
@@ -271,6 +304,23 @@ function handler(request, response) {
   });
   const startedAt = Date.now();
   const result = retrieveEvidence(question, sanitizedSources, body);
+  if (body.policy?.useGptOss !== false) {
+    try {
+      const generated = await generateWithGptOss({
+        question,
+        evidence: result.evidence || [],
+        trace: result.trace
+      });
+      if (generated?.text) {
+        result.answer = generated.text;
+        result.trace.generation = { mode: "gpt-oss", model: generated.model, usage: generated.usage };
+      } else {
+        result.trace.generation = { mode: "deterministic-fallback", reason: "GPT-OSS not configured" };
+      }
+    } catch {
+      result.trace.generation = { mode: "deterministic-fallback", reason: "GPT-OSS unavailable" };
+    }
+  }
   result.trace.policy = { mode: policyMode, piiRedaction, redactions };
   result.trace.provenance = {
     sources: sanitizedSources.map((source) => ({

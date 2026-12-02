@@ -42,6 +42,19 @@ The deployed site is an interactive front-end prototype. Text files up to 25MB a
 - Provider-agnostic embedding, reranking, generation, OCR, and transcription adapters
 - Tenant isolation, RBAC, encryption, deletion, export, and audit logging
 
+## Open-source model configuration
+
+The production adapter is designed around open-weight GPT-OSS generation and an OpenAI-compatible embedding service:
+
+- `AI_GATEWAY_API_KEY`
+- `AI_GATEWAY_BASE_URL` (default: `https://ai-gateway.vercel.sh/v1`)
+- `GPT_OSS_MODEL` (default: `openai/gpt-oss-20b`)
+- `EMBEDDING_API_URL`
+- `EMBEDDING_API_KEY`
+- `EMBEDDING_MODEL` (default: `bge-m3`)
+
+When `AI_GATEWAY_API_KEY` is absent, the site keeps the deterministic retrieval composer as a safe fallback. When embedding vectors are supplied, `api/retrieve.js` blends cosine similarity with lexical and provenance scoring.
+
 ## Verification
 
 The project has been checked with:

@@ -72,15 +72,15 @@ function responseMock() {
 }
 
 const methodResponse = responseMock();
-handler({ method: "GET", body: {} }, methodResponse);
+await handler({ method: "GET", body: {} }, methodResponse);
 assert.equal(methodResponse.statusCode, 405);
 
 const invalidResponse = responseMock();
-handler({ method: "POST", body: { question: "" } }, invalidResponse);
+await handler({ method: "POST", body: { question: "" } }, invalidResponse);
 assert.equal(invalidResponse.statusCode, 400);
 
 const validResponse = responseMock();
-handler({ method: "POST", body: { question: "Remote Friday", profile: "balanced", sources } }, validResponse);
+await handler({ method: "POST", body: { question: "Remote Friday", profile: "balanced", sources, policy: { useGptOss: false } } }, validResponse);
 assert.equal(validResponse.statusCode, 200);
 assert.match(validResponse.body.traceId, /^kb_/);
 assert.match(validResponse.body.resumeToken, /^kb_/);
@@ -88,12 +88,12 @@ assert.equal(validResponse.body.trace.checkpoints.length, 5);
 assert.equal(validResponse.headers["Cache-Control"], "no-store");
 
 const redactionResponse = responseMock();
-handler({
+await handler({
   method: "POST",
   body: {
     question: "Who is the contact?",
     profile: "recall",
-    policy: { mode: "enforce", piiRedaction: true },
+    policy: { mode: "enforce", piiRedaction: true, useGptOss: false },
     sources: [{ name: "contact.txt", content: "Contact ada@example.com or +1 415 555 0123. Secret ghp_abcdefghijklmno." }]
   }
 }, redactionResponse);
@@ -114,6 +114,13 @@ const entityRanked = retrieveEvidence("What OCBC technologies did Tongxin use?",
   { name: "ocbc.txt", content: "Tongxin used Apache, OAuth 2.0, F5, OpenShift, and Control-M at OCBC." }
 ], { profile: "balanced", topK: 24 });
 assert.equal(entityRanked.evidenceSource, "ocbc.txt");
+
+const vectorRanked = retrieveEvidence("Find the matching source", [
+  { name: "wrong.txt", content: "Unrelated content.", embedding: [1, 0, 0] },
+  { name: "right.txt", content: "Unrelated content.", embedding: [0, 1, 0] }
+], { profile: "balanced", topK: 24, queryEmbedding: [0, 1, 0], embeddingModel: "bge-m3" });
+assert.equal(vectorRanked.evidenceSource, "right.txt");
+assert.equal(vectorRanked.trace.vector.used, true);
 
 const colloquialRole = retrieveEvidence("what is tongxin working as now?", [
   { name: "profile.txt", content: "Tongxin's current role is Platform & AI Automation Engineer at Xiaomi Technologies Singapore." }
