@@ -77,6 +77,8 @@ const validResponse = responseMock();
 handler({ method: "POST", body: { question: "Remote Friday", profile: "balanced", sources } }, validResponse);
 assert.equal(validResponse.statusCode, 200);
 assert.match(validResponse.body.traceId, /^kb_/);
+assert.match(validResponse.body.resumeToken, /^kb_/);
+assert.equal(validResponse.body.trace.checkpoints.length, 5);
 assert.equal(validResponse.headers["Cache-Control"], "no-store");
 
 const redactionResponse = responseMock();

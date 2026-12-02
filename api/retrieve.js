@@ -188,6 +188,7 @@ function retrieveEvidence(question, sources, options = {}) {
       })),
       duplicatesSuppressed: duplicatesSuppressed > 0,
       duplicateCount: duplicatesSuppressed,
+      checkpoints: ["query.received", "sources.scoped", "evidence.retrieved", "policy.checked", "answer.ready"],
       ranking: "tf-idf+phrase+length-normalized"
     }
   };
@@ -238,7 +239,7 @@ function handler(request, response) {
     : `kb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
   response.setHeader("Cache-Control", "no-store");
   response.setHeader("X-Content-Type-Options", "nosniff");
-  return response.status(200).json({ ...result, traceId, latencyMs: Date.now() - startedAt });
+  return response.status(200).json({ ...result, traceId, resumeToken: traceId, latencyMs: Date.now() - startedAt });
 }
 
 module.exports = handler;

@@ -758,6 +758,11 @@ function updateTrace(answer) {
       ? (state.settings.rerank ? "Reranked evidence · freshness weighted" : "Ranked without cross-encoder reranking")
       : `${retainedEvidence} evidence items · top score ${retrievalTrace.topScore || 0}`;
   }
+  if (timelineDetails[3]) {
+    timelineDetails[3].textContent = retrievalTrace.checkpoints?.length
+      ? `${retrievalTrace.checkpoints.length} checkpoints · resume token ready`
+      : "Contradiction check passed";
+  }
   const badge = $(".trace-heading .badge");
   badge.textContent = answer.abstained ? "Abstained" : "Grounded";
   badge.className = answer.abstained ? "badge warning" : "badge success";
