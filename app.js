@@ -21,6 +21,8 @@ Ingest PDFs, websites, databases, tickets, APIs, images, and audio. Run extract 
 Answer questions only. Preserve evidence IDs, confidence, timings, token usage, and model calls in an internal trace. Abstain when evidence is weak. Isolate tenants with RLS, RBAC, encryption, deletion, export, and audit logs. Evaluate recall, precision, correctness, groundedness, latency, and cost.`;
 
 const STORAGE_KEY = "knowledgebot-studio-state-v1";
+const DATABASE_NAME = "knowledgebot-studio";
+const SOURCE_STORE = "source-content";
 const state = {
   route: "overview",
   profile: "balanced",
@@ -34,6 +36,93 @@ const state = {
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+
+function openDatabase() {
+  return new Promise((resolve, reject) => {
+    if (!("indexedDB" in window)) {
+      reject(new Error("IndexedDB unavailable"));
+      return;
+    }
+    const request = indexedDB.open(DATABASE_NAME, 1);
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains(SOURCE_STORE)) request.result.createObjectStore(SOURCE_STORE);
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error("Unable to open database"));
+  });
+}
+
+async function saveSourceContent(source) {
+  if (!source.content) return;
+  const database = await openDatabase();
+  await new Promise((resolve, reject) => {
+    const transaction = database.transaction(SOURCE_STORE, "readwrite");
+    transaction.objectStore(SOURCE_STORE).put(source.content, source.id);
+    transaction.oncomplete = resolve;
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+  });
+  database.close();
+  source.persistedInDb = true;
+  saveState();
+}
+
+async function hydrateSourceContents() {
+  try {
+    const database = await openDatabase();
+    const entries = await new Promise((resolve, reject) => {
+      const transaction = database.transaction(SOURCE_STORE, "readonly");
+      const request = transaction.objectStore(SOURCE_STORE).openCursor();
+      const values = new Map();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (cursor) {
+          values.set(cursor.key, cursor.value);
+          cursor.continue();
+        } else {
+          resolve(values);
+        }
+      };
+      request.onerror = () => reject(request.error);
+    });
+    database.close();
+    state.sources.forEach((source) => {
+      if (!source.content && entries.has(source.id)) source.content = entries.get(source.id);
+    });
+  } catch {
+    state.databaseAvailable = false;
+  }
+}
+
+async function deleteSourceContent(sourceId) {
+  try {
+    const database = await openDatabase();
+    await new Promise((resolve, reject) => {
+      const transaction = database.transaction(SOURCE_STORE, "readwrite");
+      transaction.objectStore(SOURCE_STORE).delete(sourceId);
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error);
+    });
+    database.close();
+  } catch {
+    state.databaseAvailable = false;
+  }
+}
+
+async function clearSourceContents() {
+  try {
+    const database = await openDatabase();
+    await new Promise((resolve, reject) => {
+      const transaction = database.transaction(SOURCE_STORE, "readwrite");
+      transaction.objectStore(SOURCE_STORE).clear();
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error);
+    });
+    database.close();
+  } catch {
+    state.databaseAvailable = false;
+  }
+}
 
 function showToast(message, actionLabel = "", onAction = null) {
   const toast = $("#toast");
@@ -57,7 +146,7 @@ function showToast(message, actionLabel = "", onAction = null) {
 function saveState() {
   const snapshot = {
     profile: state.profile,
-    sources: state.sources,
+    sources: state.sources.map((source) => source.persistedInDb ? { ...source, content: "" } : source),
     messages: state.messages,
     sourceCount: state.sourceCount,
     settings: state.settings
@@ -247,8 +336,10 @@ function addSource(name, type = "PDF", content = "") {
     detail: "Queued for extraction · just now",
     content: content.slice(0, 200000)
   };
+  source.originalSize = content.length;
   state.sources.unshift(source);
   saveState();
+  if (source.content) saveSourceContent(source).catch(() => { state.databaseAvailable = false; });
   const list = $("#source-list");
   const row = document.createElement("div");
   row.className = "source-row";
@@ -560,7 +651,7 @@ function addSourceFilterControl() {
 
 function updateUploadLimits() {
   const hint = $("#dropzone p");
-  if (hint) hint.textContent = "Text formats are read locally · 5MB prototype limit per file";
+  if (hint) hint.textContent = "Text formats are read locally · 25MB prototype limit · first 200K characters indexed";
 }
 
 function openSearch() {
@@ -681,7 +772,7 @@ function openSettings() {
         "Clear Everything",
         () => {
           localStorage.removeItem(STORAGE_KEY);
-          window.location.reload();
+          clearSourceContents().finally(() => window.location.reload());
         }
       );
     }
@@ -710,6 +801,9 @@ function openSettings() {
       state.sourceCount = Number(imported.sourceCount) || 18 + imported.sources.length;
       state.settings = { topK: 24, rerank: true, abstain: true, serverRetrieval: true, ...(imported.settings || {}) };
       saveState();
+      await Promise.all(state.sources.filter((source) => source.content).map((source) => (
+        saveSourceContent(source).catch(() => { state.databaseAvailable = false; })
+      )));
       window.location.reload();
     } catch {
       showToast("Import failed · invalid workspace backup");
@@ -874,8 +968,8 @@ function setupInteractions() {
   $("#file-input").addEventListener("change", async (event) => {
     let accepted = 0;
     for (const file of event.target.files) {
-      if (file.size > 5 * 1024 * 1024) {
-        showToast(`${file.name} exceeds the 5MB prototype limit`);
+      if (file.size > 25 * 1024 * 1024) {
+        showToast(`${file.name} exceeds the 25MB prototype limit`);
         continue;
       }
       const readable = file.type.startsWith("text/") || /\.(txt|md|csv|json)$/i.test(file.name);
@@ -890,8 +984,8 @@ function setupInteractions() {
   $("#dropzone").addEventListener("drop", async (event) => {
     event.preventDefault();
     for (const file of event.dataTransfer.files) {
-      if (file.size > 5 * 1024 * 1024) {
-        showToast(`${file.name} exceeds the 5MB prototype limit`);
+      if (file.size > 25 * 1024 * 1024) {
+        showToast(`${file.name} exceeds the 25MB prototype limit`);
         continue;
       }
       const readable = file.type.startsWith("text/") || /\.(txt|md|csv|json)$/i.test(file.name);
@@ -905,6 +999,7 @@ function setupInteractions() {
     if (!button) return;
     const sourceIndex = state.sources.findIndex((item) => item.id === button.dataset.sourceId);
     const source = state.sources[sourceIndex];
+    if (source) deleteSourceContent(source.id);
     state.sources = state.sources.filter((item) => item.id !== button.dataset.sourceId);
     state.sourceCount = Math.max(0, state.sourceCount - 1);
     saveState();
@@ -914,13 +1009,15 @@ function setupInteractions() {
       if (source) state.sources.splice(Math.max(0, sourceIndex), 0, source);
       state.sourceCount += 1;
       saveState();
-      window.location.reload();
+      if (source?.content) saveSourceContent(source).finally(() => window.location.reload());
+      else window.location.reload();
     });
   });
 }
 
-function initialize() {
+async function initialize() {
   loadState();
+  await hydrateSourceContents();
   upgradeRouteLinks();
   $("#prompt-code").textContent = implementationPrompt;
   setProfile(state.profile, false, false);

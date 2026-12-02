@@ -43,7 +43,7 @@ assert.ok(app.includes("queryId === state.querySequence"), "Missing concurrent q
 assert.ok(app.includes("data-copy-message"), "Missing answer copy control");
 assert.ok(app.includes("addSourceFilterControl"), "Missing source filter");
 assert.ok(app.includes("updateSuggestions"), "Missing generated question suggestions");
-assert.ok(app.includes("5 * 1024 * 1024"), "Missing upload size guard");
+assert.ok(app.includes("25 * 1024 * 1024"), "Missing upload size guard");
 assert.ok(app.includes("accepted += 1"), "Missing accepted upload count");
 assert.ok(app.includes("upgradeRouteLinks"), "Missing link-based navigation");
 assert.ok(app.includes("confirmDestructive"), "Missing destructive confirmation");
@@ -61,6 +61,8 @@ assert.ok(app.includes('["open-settings", "Retrieval settings"]'), "Missing expl
 assert.ok(app.includes('aria-labelledby="settings-title"'), "Missing settings dialog semantics");
 assert.ok(app.includes("function trapFocus"), "Missing dialog focus trap");
 assert.ok(app.includes('$("#settings-backdrop")?.remove()'), "Missing settings Escape handling");
+assert.ok(app.includes("const DATABASE_NAME"), "Missing IndexedDB persistence layer");
+assert.ok(app.includes("async function hydrateSourceContents"), "Missing IndexedDB hydration");
 assert.ok(app.includes("data-export-workspace"), "Missing workspace export");
 assert.ok(app.includes("data-import-workspace"), "Missing workspace import");
 
