@@ -83,6 +83,24 @@ function phraseBonus(question, sentence) {
   return questionBigrams.reduce((bonus, bigram) => bonus + (normalized.includes(bigram) ? 1.25 : 0), 0);
 }
 
+function redactSensitive(value) {
+  let redactions = 0;
+  const patterns = [
+    [/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[email redacted]"],
+    [/\b(?:\+?\d[\d\s().-]{7,}\d)\b/g, "[phone redacted]"],
+    [/\b(?:sk|pk|ghp|github_pat)_[A-Za-z0-9_-]{12,}\b/g, "[secret redacted]"],
+    [/\b\d{3}-\d{2}-\d{4}\b/g, "[id redacted]"]
+  ];
+  let output = String(value || "");
+  patterns.forEach(([pattern, replacement]) => {
+    output = output.replace(pattern, () => {
+      redactions += 1;
+      return replacement;
+    });
+  });
+  return { value: output, redactions };
+}
+
 function sentencesFor(content) {
   return String(content || "")
     .replace(/\s+/g, " ")
@@ -188,12 +206,33 @@ function handler(request, response) {
     return response.status(400).json({ error: "question and sources are required" });
   }
 
-  const sanitizedSources = sources.map((source) => ({
-    name: typeof source.name === "string" ? source.name : "Untitled source",
-    content: typeof source.content === "string" ? source.content.slice(0, 200000) : ""
-  }));
+  const policyMode = body.policy?.mode === "log-only" ? "log-only" : "enforce";
+  const piiRedaction = body.policy?.piiRedaction !== false;
+  let redactions = 0;
+  const sanitizedSources = sources.map((source) => {
+    const rawContent = typeof source.content === "string" ? source.content.slice(0, 200000) : "";
+    const redacted = piiRedaction ? redactSensitive(rawContent) : { value: rawContent, redactions: 0 };
+    redactions += redacted.redactions;
+    return {
+      name: typeof source.name === "string" ? source.name : "Untitled source",
+      content: policyMode === "enforce" ? redacted.value : rawContent,
+      context: source.context && typeof source.context === "object" ? {
+        owner: String(source.context.owner || "").slice(0, 120),
+        authority: String(source.context.authority || "").slice(0, 40),
+        classification: String(source.context.classification || "").slice(0, 40),
+        reviewDate: String(source.context.reviewDate || "").slice(0, 32)
+      } : {}
+    };
+  });
   const startedAt = Date.now();
   const result = retrieveEvidence(question, sanitizedSources, body);
+  result.trace.policy = { mode: policyMode, piiRedaction, redactions };
+  result.trace.provenance = {
+    sources: sanitizedSources.map((source) => ({
+      name: source.name,
+      ...source.context
+    }))
+  };
   const traceId = typeof body.traceId === "string" && body.traceId.length <= 80
     ? body.traceId
     : `kb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;

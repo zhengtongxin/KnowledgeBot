@@ -34,7 +34,7 @@ const state = {
   activeBotId: "acme-assistant",
   reviews: [],
   querySequence: 0,
-  settings: { topK: 24, rerank: true, abstain: true, serverRetrieval: true }
+  settings: { topK: 24, rerank: true, abstain: true, serverRetrieval: true, guardrailMode: "enforce", piiRedaction: true }
 };
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -184,7 +184,13 @@ function normalizeWorkspaceBackup(imported) {
     status: ["Processing", "Indexed", "Synced", "Live"].includes(source?.status) ? source.status : "Indexed",
     detail: String(source?.detail || "Imported from workspace backup").slice(0, 240),
     content: typeof source?.content === "string" ? source.content.slice(0, 200000) : "",
-    persistedInDb: false
+    persistedInDb: false,
+    context: {
+      owner: String(source?.context?.owner || "Workspace owner").slice(0, 120),
+      authority: ["authoritative", "approved", "draft", "deprecated"].includes(source?.context?.authority) ? source.context.authority : "draft",
+      classification: ["public", "internal", "confidential", "restricted"].includes(source?.context?.classification) ? source.context.classification : "internal",
+      reviewDate: String(source?.context?.reviewDate || "").slice(0, 32)
+    }
   }));
   const messages = imported.messages.map((message) => ({
     role: message?.role === "user" ? "user" : "bot",
@@ -224,7 +230,9 @@ function normalizeWorkspaceBackup(imported) {
       topK: [12, 24, 48].includes(Number(settings.topK)) ? Number(settings.topK) : 24,
       rerank: settings.rerank !== false,
       abstain: settings.abstain !== false,
-      serverRetrieval: settings.serverRetrieval !== false
+      serverRetrieval: settings.serverRetrieval !== false,
+      guardrailMode: ["log-only", "enforce"].includes(settings.guardrailMode) ? settings.guardrailMode : "enforce",
+      piiRedaction: settings.piiRedaction !== false
     }
   };
 }
@@ -234,12 +242,15 @@ function loadState() {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
     state.profile = saved.profile || "balanced";
     state.sources = Array.isArray(saved.sources) ? saved.sources : [];
+    state.sources.forEach((source) => {
+      source.context ||= { owner: "Workspace owner", authority: "draft", classification: "internal", reviewDate: "" };
+    });
     state.messages = Array.isArray(saved.messages) ? saved.messages : [];
     state.bots = Array.isArray(saved.bots) ? saved.bots : [];
     state.activeBotId = String(saved.activeBotId || "acme-assistant");
     state.reviews = Array.isArray(saved.reviews) ? saved.reviews : [];
     state.sourceCount = Number(saved.sourceCount) || 18;
-    state.settings = { topK: 24, rerank: true, abstain: true, serverRetrieval: true, ...(saved.settings || {}) };
+    state.settings = { topK: 24, rerank: true, abstain: true, serverRetrieval: true, guardrailMode: "enforce", piiRedaction: true, ...(saved.settings || {}) };
   } catch {
     state.profile = "balanced";
     state.sources = [];
@@ -248,7 +259,7 @@ function loadState() {
     state.activeBotId = "acme-assistant";
     state.reviews = [];
     state.sourceCount = 18;
-    state.settings = { topK: 24, rerank: true, abstain: true, serverRetrieval: true };
+    state.settings = { topK: 24, rerank: true, abstain: true, serverRetrieval: true, guardrailMode: "enforce", piiRedaction: true };
   }
 }
 
@@ -310,6 +321,8 @@ function updateFormMetadata() {
     ["#setting-rerank", { name: "rerankEvidence", autocomplete: "off" }],
     ["#setting-abstain", { name: "abstainOnWeakEvidence", autocomplete: "off" }],
     ["#setting-server-retrieval", { name: "serverRetrieval", autocomplete: "off" }],
+    ["#setting-guardrail-mode", { name: "guardrailMode", autocomplete: "off" }],
+    ["#setting-pii-redaction", { name: "piiRedaction", autocomplete: "off" }],
     ["#workspace-import", { name: "workspaceBackup", autocomplete: "off" }]
   ]);
   fields.forEach((attributes, selector) => {
@@ -447,6 +460,12 @@ function addSource(name, type = "PDF", content = "") {
     content: content.slice(0, 200000)
   };
   source.originalSize = content.length;
+  source.context = {
+    owner: "Workspace owner",
+    authority: "draft",
+    classification: "internal",
+    reviewDate: ""
+  };
   state.sources.unshift(source);
   saveState();
   if (source.content) saveSourceContent(source).catch(() => { state.databaseAvailable = false; });
@@ -457,6 +476,7 @@ function addSource(name, type = "PDF", content = "") {
   list.prepend(row);
   $(".count-chip").textContent = state.sourceCount;
   updateSuggestions();
+  renderSourceHealth();
   setTimeout(() => {
     source.status = "Indexed";
     source.detail = wordCount ? `Indexed just now · ${wordCount.toLocaleString()} words · ready to search` : "Indexed just now · ready to search";
@@ -480,6 +500,23 @@ function renderSources() {
     list.prepend(row);
   });
   $(".count-chip").textContent = state.sourceCount;
+}
+
+function renderSourceHealth() {
+  const page = $("#page-knowledge");
+  if (!page) return;
+  let panel = $("#context-health");
+  if (!panel) {
+    panel = document.createElement("div");
+    panel.className = "panel context-health";
+    panel.id = "context-health";
+    page.appendChild(panel);
+  }
+  const contexts = state.sources.map((source) => source.context || {});
+  const complete = contexts.filter((context) => context.owner && context.authority && context.classification && context.reviewDate).length;
+  const score = contexts.length ? Math.round((complete / contexts.length) * 100) : 100;
+  const missingReview = contexts.filter((context) => !context.reviewDate).length;
+  panel.innerHTML = `<div class="panel-header"><div><h2>Context health</h2><p>Provenance and data quality are prerequisites for trustworthy retrieval.</p></div><strong class="health-score">${score}%</strong></div><div class="health-bar"><span style="width:${score}%"></span></div><div class="health-foot"><span>${complete}/${contexts.length || 0} sources fully attributed</span><span>${missingReview} review dates missing</span></div>`;
 }
 
 function updateSuggestions() {
@@ -748,7 +785,11 @@ async function requestServerAnswer(question, traceId, timeoutMs = 8000, sources 
       sources: sources.filter((source) => source.content).slice(0, 25),
       profile: state.profile,
       topK: state.settings.topK,
-      traceId
+      traceId,
+      policy: {
+        mode: state.settings.guardrailMode,
+        piiRedaction: state.settings.piiRedaction
+      }
     })
   });
   const response = await Promise.race([request, timeout]);
@@ -1005,6 +1046,16 @@ function openSettings() {
   serverLabel.innerHTML = `<span><b>Server-side retrieval</b><small>Process query text and uploaded text ephemerally in the Vercel retrieval function.</small></span><input id="setting-server-retrieval" type="checkbox" />`;
   settingsForm.appendChild(serverLabel);
   $("#setting-server-retrieval", backdrop).checked = state.settings.serverRetrieval !== false;
+  const guardrailLabel = document.createElement("label");
+  guardrailLabel.className = "setting-row";
+  guardrailLabel.innerHTML = `<span>Gateway policy</span><select id="setting-guardrail-mode"><option value="enforce">Enforce guardrails</option><option value="log-only">Log-only mode</option></select>`;
+  settingsForm.appendChild(guardrailLabel);
+  $("#setting-guardrail-mode", backdrop).value = state.settings.guardrailMode || "enforce";
+  const piiLabel = document.createElement("label");
+  piiLabel.className = "toggle-row";
+  piiLabel.innerHTML = `<span><b>PII redaction</b><small>Redact emails, phone numbers, IDs and secrets before retrieval.</small></span><input id="setting-pii-redaction" type="checkbox" />`;
+  settingsForm.appendChild(piiLabel);
+  $("#setting-pii-redaction", backdrop).checked = state.settings.piiRedaction !== false;
   updateFormMetadata();
   const storageUsage = document.createElement("div");
   storageUsage.className = "storage-usage";
@@ -1020,7 +1071,9 @@ function openSettings() {
         topK: Number($("#setting-topk", backdrop).value),
         rerank: $("#setting-rerank", backdrop).checked,
         abstain: $("#setting-abstain", backdrop).checked,
-        serverRetrieval: $("#setting-server-retrieval", backdrop).checked
+        serverRetrieval: $("#setting-server-retrieval", backdrop).checked,
+        guardrailMode: $("#setting-guardrail-mode", backdrop).value,
+        piiRedaction: $("#setting-pii-redaction", backdrop).checked
       };
       saveState();
       backdrop.remove();
@@ -1309,6 +1362,7 @@ function setupInteractions() {
     saveState();
     button.closest(".source-row")?.remove();
     $(".count-chip").textContent = state.sourceCount;
+    renderSourceHealth();
     showToast(`${source?.name || "Source"} deleted locally`, "Undo", () => {
       if (source) state.sources.splice(Math.max(0, sourceIndex), 0, source);
       state.sourceCount += 1;
@@ -1327,6 +1381,7 @@ async function initialize() {
   $("#prompt-code").textContent = implementationPrompt;
   setProfile(state.profile, false, false);
   renderSources();
+  renderSourceHealth();
   updateSuggestions();
   renderMessages();
   renderGeneratedBots();

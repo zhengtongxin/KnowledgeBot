@@ -79,6 +79,21 @@ assert.equal(validResponse.statusCode, 200);
 assert.match(validResponse.body.traceId, /^kb_/);
 assert.equal(validResponse.headers["Cache-Control"], "no-store");
 
+const redactionResponse = responseMock();
+handler({
+  method: "POST",
+  body: {
+    question: "Who is the contact?",
+    profile: "recall",
+    policy: { mode: "enforce", piiRedaction: true },
+    sources: [{ name: "contact.txt", content: "Contact ada@example.com or +1 415 555 0123. Secret ghp_abcdefghijklmno." }]
+  }
+}, redactionResponse);
+assert.doesNotMatch(redactionResponse.body.answer, /ada@example\.com|\+1 415 555 0123|ghp_abcdefghijklmno/);
+assert.equal(redactionResponse.body.trace.policy.mode, "enforce");
+assert.ok(redactionResponse.body.trace.policy.redactions >= 3);
+assert.equal(redactionResponse.body.trace.provenance.sources[0].name, "contact.txt");
+
 const report = retrieveEvidence("Summarize the remote work policy", [{
   name: "remote-policy.txt",
   content: "Employees may work remotely every Friday. Remote work does not require manager approval. The remote work policy keeps the office open for optional collaboration."

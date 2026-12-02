@@ -326,6 +326,11 @@ select:focus-visible {
   background: rgba(255, 141, 148, .1);
 }
 .ingestion-progress { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; margin-top: 18px; padding-top: 17px; border-top: 1px solid var(--line); }
+.context-health { margin-top: 14px; }
+.health-score { color: var(--lime); font-size: 22px; font-variant-numeric: tabular-nums; }
+.health-bar { height: 7px; margin: 18px 0 10px; overflow: hidden; border-radius: 8px; background: rgba(145, 171, 201, .13); }
+.health-bar span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--cyan), var(--lime)); }
+.health-foot { display: flex; justify-content: space-between; color: var(--dim); font-size: 10px; }
 .ingestion-progress b, .ingestion-progress small { display: block; }
 .ingestion-progress b { font-size: 11px; }
 .ingestion-progress small { color: var(--dim); font-size: 9px; margin-top: 4px; }
