@@ -41,6 +41,7 @@ assert.ok(app.includes("async function requestServerAnswer"), "Missing retrieval
 assert.ok(app.includes("queryId === state.querySequence"), "Missing concurrent query trace guard");
 assert.ok(app.includes("data-copy-message"), "Missing answer copy control");
 assert.ok(app.includes("addSourceFilterControl"), "Missing source filter");
+assert.ok(app.includes("updateSuggestions"), "Missing generated question suggestions");
 assert.ok(app.includes('pipeline.setAttribute("aria-label"'), "Missing pipeline keyboard label");
 assert.ok(app.includes('pipeline.setAttribute("role", "region")'), "Missing pipeline region role");
 assert.ok(app.includes("data-export-workspace"), "Missing workspace export");

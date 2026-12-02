@@ -130,6 +130,7 @@ function addSource(name, type = "PDF", content = "") {
   row.innerHTML = `<div class="source-icon ${type.toLowerCase()}">${type}</div><div><b>${name}</b><small>${source.detail}</small></div><span class="badge warning">Processing</span><button class="source-delete" data-source-id="${source.id}" aria-label="Delete ${name}">×</button>`;
   list.prepend(row);
   $(".count-chip").textContent = state.sourceCount;
+  updateSuggestions();
   setTimeout(() => {
     source.status = "Indexed";
     source.detail = wordCount ? `Indexed just now · ${wordCount.toLocaleString()} words · ready to search` : "Indexed just now · ready to search";
@@ -153,6 +154,19 @@ function renderSources() {
     list.prepend(row);
   });
   $(".count-chip").textContent = state.sourceCount;
+}
+
+function updateSuggestions() {
+  const container = $(".suggestions");
+  if (!container) return;
+  container.querySelectorAll("[data-generated-suggestion]").forEach((button) => button.remove());
+  state.sources.filter((source) => source.content).slice(0, 2).forEach((source) => {
+    const button = document.createElement("button");
+    button.dataset.question = `Summarize ${source.name}`;
+    button.dataset.generatedSuggestion = "true";
+    button.textContent = `Summarize ${source.name}`;
+    container.appendChild(button);
+  });
 }
 
 function findTextEvidence(question) {
@@ -664,10 +678,12 @@ function setupInteractions() {
     button.textContent = "Copied";
     setTimeout(() => { button.textContent = "Copy answer"; }, 1200);
   });
-  $$(".suggestions button").forEach((button) => button.addEventListener("click", () => {
+  $(".suggestions").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-question]");
+    if (!button) return;
     navigate("chat");
     handleQuestion(button.dataset.question);
-  }));
+  });
   $("#file-input").addEventListener("change", async (event) => {
     for (const file of event.target.files) {
       const readable = file.type.startsWith("text/") || /\.(txt|md|csv|json)$/i.test(file.name);
@@ -705,6 +721,7 @@ function initialize() {
   $("#prompt-code").textContent = implementationPrompt;
   setProfile(state.profile, false, false);
   renderSources();
+  updateSuggestions();
   renderMessages();
   addChatClearControl();
   addChatProfileControl();
