@@ -285,6 +285,17 @@ function openSearch() {
   backdrop.id = "search-backdrop";
   backdrop.innerHTML = `<div class="search-dialog"><div class="search-input-wrap"><span>⌕</span><input id="global-search" placeholder="Search pages and actions..." autocomplete="off" /><kbd>ESC</kbd></div><div class="search-results"><button data-search-route="overview">Overview <small>Workspace health and activity</small></button><button data-search-route="knowledge">Knowledge <small>Upload and connect sources</small></button><button data-search-route="chat">Ask the assistant <small>Open grounded chat preview</small></button><button data-search-route="evaluations">Evaluations <small>Measure retrieval and answers</small></button><button data-search-route="traces">Traces <small>Inspect evidence and latency</small></button><button data-search-route="docs">Architecture & docs <small>Read the product spec</small></button></div><div class="search-foot"><span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>↵</kbd> open</span></div></div>`;
   document.body.appendChild(backdrop);
+  const results = $(".search-results", backdrop);
+  state.sources.slice(0, 6).forEach((source) => {
+    const button = document.createElement("button");
+    button.dataset.searchRoute = "knowledge";
+    const name = document.createElement("span");
+    name.textContent = source.name;
+    const meta = document.createElement("small");
+    meta.textContent = `Uploaded source · ${source.status}`;
+    button.append(name, meta);
+    results.appendChild(button);
+  });
   const input = $("#global-search", backdrop);
   const items = $$("[data-search-route]", backdrop);
   let activeIndex = 0;
