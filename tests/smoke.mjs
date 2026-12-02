@@ -80,6 +80,7 @@ assert.ok(app.includes("data-export-workspace"), "Missing workspace export");
 assert.ok(app.includes("data-import-workspace"), "Missing workspace import");
 
 assert.ok(css.includes("@media (max-width: 780px)"), "Missing mobile layout rules");
+assert.ok(css.includes(".main-content { padding: 0 12px 36px; }"), "Missing mobile content width optimization");
 assert.ok(css.includes("color-scheme: dark"), "Missing dark form color scheme");
 assert.ok(css.includes("prefers-reduced-motion"), "Missing reduced-motion support");
 assert.ok(css.includes("touch-action: manipulation"), "Missing touch interaction optimization");

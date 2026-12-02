@@ -634,13 +634,14 @@ select:focus-visible {
   .trace-panel { min-height: 0; }
 }
 @media (max-width: 780px) {
-  .sidebar { width: 68px; min-width: 68px; padding: 18px 9px; }
+  .sidebar { width: 56px; min-width: 56px; padding: 16px 6px; }
   .brand > div:last-child, .workspace-switcher > span:not(.workspace-avatar), .nav-item:not(.active) { display: none; }
   .brand { padding: 0 5px 22px; justify-content: center; }
   .workspace-switcher { justify-content: center; padding: 7px; }
   .nav-item { justify-content: center; padding: 12px 5px; }
   .nav-item span { width: auto; }
   .sidebar-bottom { display: none; }
+  .main-content { padding: 0 12px 36px; }
   .topbar { height: 62px; }
   .breadcrumbs span, .breadcrumbs b { display: none; }
   .top-actions .icon-button { display: none; }
