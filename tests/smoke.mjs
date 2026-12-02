@@ -89,7 +89,7 @@ assert.ok(!app.includes("console.log"), "Debug logging found");
 assert.ok(html.includes('rel="manifest"'), "Missing PWA manifest");
 assert.ok(JSON.parse(manifest).display === "standalone", "Manifest is not installable");
 assert.ok(serviceWorker.includes("CACHE_NAME"), "Missing offline cache");
-assert.ok(serviceWorker.includes("knowledgebot-studio-v2"), "Missing cache version bump");
+assert.ok(serviceWorker.includes("knowledgebot-studio-v3"), "Missing cache version bump");
 assert.ok(html.includes('rel="canonical"'), "Missing canonical URL");
 assert.ok(robots.includes("Sitemap:"), "Missing sitemap discovery");
 assert.ok(sitemap.includes("knowledgebot-studio.vercel.app"), "Missing sitemap URL");
@@ -126,5 +126,6 @@ assert.ok(app.includes("loadDemoWorkspace"), "Missing public demo workspace load
 assert.ok(app.includes("data-public-demo"), "Missing visible public demo entry");
 assert.ok(app.includes("function openSourceViewer"), "Missing source data viewer");
 assert.ok(app.includes("function normalizeBrandCopy"), "Missing neutral brand normalization");
+assert.ok(app.includes('normalizeBrandCopy();\ninitialize();'), "Missing early brand normalization");
 
 console.log(`Smoke checks passed: ${requiredRoutes.length} routes, 5 interactive systems, responsive layout.`);

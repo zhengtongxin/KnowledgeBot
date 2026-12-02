@@ -1,4 +1,4 @@
-const CACHE_NAME = "knowledgebot-studio-v2";
+const CACHE_NAME = "knowledgebot-studio-v3";
 const APP_SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/favicon.svg", "/manifest.json"];
 
 self.addEventListener("install", (event) => {

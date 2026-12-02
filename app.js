@@ -35,7 +35,7 @@ const state = {
   messages: [],
   messagesByBot: {},
   bots: [],
-  activeBotId: "acme-assistant",
+  activeBotId: "knowledge-assistant",
   reviews: [],
   goldenCases: [],
   querySequence: 0,
@@ -354,7 +354,7 @@ function normalizeWorkspaceBackup(imported) {
     bots,
     reviews,
     goldenCases,
-    activeBotId: String(imported.activeBotId || bots[0]?.id || "acme-assistant"),
+    activeBotId: String(imported.activeBotId || bots[0]?.id || "knowledge-assistant"),
     sourceCount: Number.isFinite(sourceCount) && sourceCount >= 0 ? Math.floor(sourceCount) : 18 + sources.length,
     settings: {
       topK: [12, 24, 48].includes(Number(settings.topK)) ? Number(settings.topK) : 24,
@@ -378,7 +378,7 @@ function loadState() {
     state.messages = Array.isArray(saved.messages) ? saved.messages : [];
     state.messagesByBot = saved.messagesByBot && typeof saved.messagesByBot === "object" ? saved.messagesByBot : {};
     state.bots = Array.isArray(saved.bots) ? saved.bots : [];
-    state.activeBotId = String(saved.activeBotId || "acme-assistant");
+    state.activeBotId = String(saved.activeBotId || "knowledge-assistant");
     state.reviews = Array.isArray(saved.reviews) ? saved.reviews : [];
     state.goldenCases = Array.isArray(saved.goldenCases) ? saved.goldenCases : [];
     state.sourceCount = Number(saved.sourceCount) || 18;
@@ -389,7 +389,7 @@ function loadState() {
     state.messages = [];
     state.messagesByBot = {};
     state.bots = [];
-    state.activeBotId = "acme-assistant";
+    state.activeBotId = "knowledge-assistant";
     state.reviews = [];
     state.goldenCases = [];
     state.sourceCount = 18;
@@ -1761,6 +1761,7 @@ function setupInteractions() {
 }
 
 async function initialize() {
+  normalizeBrandCopy();
   initializeWorkspace();
   loadState();
   await hydrateSourceContents();
@@ -1805,4 +1806,5 @@ async function initialize() {
   });
 }
 
+normalizeBrandCopy();
 initialize();
