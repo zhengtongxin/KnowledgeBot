@@ -26,7 +26,7 @@ const DATABASE_NAME = "knowledgebot-studio";
 const SOURCE_STORE = "source-content";
 const state = {
   workspaceId: "default",
-  workspaceName: "Acme Research",
+  workspaceName: "My Workspace",
   route: "overview",
   profile: "balanced",
   toastTimer: null,
@@ -46,6 +46,27 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>\"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[character]));
 
+function normalizeBrandCopy() {
+  const replacements = [
+    ["Acme Research", "My Workspace"],
+    ["Acme Assistant", "Knowledge Assistant"],
+    ["help.acme.com / billing", "Help Center / Billing"],
+    ["help.acme.com", "Help Center"]
+  ];
+  const apply = (value) => replacements.reduce((result, [from, to]) => result.replaceAll(from, to), value);
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    if (node.nodeValue) node.nodeValue = apply(node.nodeValue);
+  }
+  $$("[placeholder], [aria-label], [title]").forEach((element) => {
+    ["placeholder", "aria-label", "title"].forEach((attribute) => {
+      const value = element.getAttribute(attribute);
+      if (value) element.setAttribute(attribute, apply(value));
+    });
+  });
+}
+
 function workspaceStateKey(workspaceId = state.workspaceId) {
   return workspaceId === "default" ? STORAGE_KEY : `knowledgebot-workspace-${workspaceId}-v1`;
 }
@@ -60,14 +81,14 @@ function readWorkspaceIndex() {
     if (!index.workspaces?.default) {
       return {
         activeWorkspaceId: "default",
-        workspaces: { default: { id: "default", name: "Acme Research", stateKey: STORAGE_KEY } }
+        workspaces: { default: { id: "default", name: "My Workspace", stateKey: STORAGE_KEY } }
       };
     }
     return index;
   } catch {
     return {
       activeWorkspaceId: "default",
-      workspaces: { default: { id: "default", name: "Acme Research", stateKey: STORAGE_KEY } }
+      workspaces: { default: { id: "default", name: "My Workspace", stateKey: STORAGE_KEY } }
     };
   }
 }
@@ -92,7 +113,7 @@ function initializeWorkspace() {
   index.activeWorkspaceId = activeId;
   writeWorkspaceIndex(index);
   state.workspaceId = activeId;
-  state.workspaceName = index.workspaces[activeId]?.name || "Acme Research";
+  state.workspaceName = index.workspaces[activeId]?.name || "My Workspace";
 }
 
 async function loadDemoWorkspace() {
@@ -429,7 +450,7 @@ function updateFormMetadata() {
   const fields = new Map([
     ["#global-search", { name: "searchQuery", placeholder: "Search pages and actions…", autocomplete: "off" }],
     ["#modal-input", { name: "workspaceName", autocomplete: "off" }],
-    ["#chat-input", { name: "question", placeholder: "Ask Acme Assistant anything…", autocomplete: "off" }],
+    ["#chat-input", { name: "question", placeholder: "Ask Knowledge Assistant anything…", autocomplete: "off" }],
     ["#setting-topk", { name: "candidateDepth", autocomplete: "off" }],
     ["#setting-rerank", { name: "rerankEvidence", autocomplete: "off" }],
     ["#setting-abstain", { name: "abstainOnWeakEvidence", autocomplete: "off" }],
@@ -867,6 +888,8 @@ function updateChatBotIdentity(bot) {
   if (label) label.textContent = `${bot.name} / Live preview`;
   const chatInput = $("#chat-input");
   if (chatInput) chatInput.placeholder = `Ask ${bot.name} anything…`;
+  const firstBotName = $(".bot-message .message-name");
+  if (firstBotName?.childNodes[0]) firstBotName.childNodes[0].textContent = `${bot.name} `;
 }
 
 function switchBotConversation(bot) {
@@ -992,11 +1015,15 @@ function answerFor(question, sources = state.sources) {
   };
 }
 
+function activeBotName() {
+  return state.bots.find((bot) => bot.id === state.activeBotId)?.name || "Knowledge Assistant";
+}
+
 function renderMessage(role, text, meta = "") {
   const messages = $("#chat-messages");
   const message = document.createElement("div");
   message.className = `message ${role === "user" ? "user-message" : "bot-message"}`;
-  message.innerHTML = `<div class="message-avatar">${role === "user" ? "T" : "✦"}</div><div class="message-content"><div class="message-name">${role === "user" ? "You" : "Acme Assistant"} <small>${meta || "just now"}</small></div><p>${text}</p></div>`;
+  message.innerHTML = `<div class="message-avatar">${role === "user" ? "T" : "✦"}</div><div class="message-content"><div class="message-name">${role === "user" ? "You" : escapeHtml(activeBotName())} <small>${meta || "just now"}</small></div><p>${escapeHtml(text)}</p></div>`;
   if (role === "bot") {
     const copy = document.createElement("button");
     copy.className = "text-button copy-answer";
@@ -1095,7 +1122,7 @@ async function handleQuestion(question) {
   renderMessage("user", clean);
   const loading = document.createElement("div");
   loading.className = "message bot-message";
-  loading.innerHTML = `<div class="message-avatar">✦</div><div class="message-content"><div class="message-name">Acme Assistant <small>retrieving evidence</small></div><p>Searching the workspace and checking the evidence...</p></div>`;
+  loading.innerHTML = `<div class="message-avatar">✦</div><div class="message-content"><div class="message-name">${escapeHtml(activeBotName())} <small>retrieving evidence</small></div><p>Searching the workspace and checking the evidence...</p></div>`;
   $("#chat-messages").appendChild(loading);
   $("#chat-messages").scrollTop = $("#chat-messages").scrollHeight;
   const traceId = globalThis.crypto?.randomUUID?.() || `kb_${Date.now().toString(36)}`;
@@ -1440,7 +1467,7 @@ function exportReport() {
     overallScore: 91.4,
     metrics: { recall: 88.2, precision: 93.1, correctness: 90.6, groundedness: 91.4 },
     qualityBySource: {
-      "help.acme.com / billing": 96,
+      "Help Center / Billing": 96,
       "Q3 Retention Playbook": 93,
       "Customer accounts": 91,
       "Research interviews": 84
@@ -1680,6 +1707,7 @@ async function initialize() {
   loadState();
   await hydrateSourceContents();
   await loadDemoWorkspace();
+  normalizeBrandCopy();
   addFDEPlaybookDocs();
   upgradeRouteLinks();
   $("#prompt-code").textContent = implementationPrompt;
@@ -1701,6 +1729,7 @@ async function initialize() {
   addAccessibilityEnhancements();
   enhanceStaticAccessibility();
   updateFormMetadata();
+  if (activeBot) updateChatBotIdentity(activeBot);
   updateDates();
   setupInteractions();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
