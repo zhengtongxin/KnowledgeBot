@@ -847,6 +847,8 @@ function setupInteractions() {
     if (event.key === "Escape") {
       closeModal();
       $("#search-backdrop")?.remove();
+      $("#settings-backdrop")?.remove();
+      $(".confirm-backdrop")?.remove();
     }
   });
   $("#chat-form").addEventListener("submit", (event) => {

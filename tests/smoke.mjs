@@ -60,6 +60,7 @@ assert.ok(app.includes('link.href = `#${item.dataset.searchRoute}`'), "Missing l
 assert.ok(app.includes('["open-settings", "Retrieval settings"]'), "Missing explicit icon button labels");
 assert.ok(app.includes('aria-labelledby="settings-title"'), "Missing settings dialog semantics");
 assert.ok(app.includes("function trapFocus"), "Missing dialog focus trap");
+assert.ok(app.includes('$("#settings-backdrop")?.remove()'), "Missing settings Escape handling");
 assert.ok(app.includes("data-export-workspace"), "Missing workspace export");
 assert.ok(app.includes("data-import-workspace"), "Missing workspace import");
 
