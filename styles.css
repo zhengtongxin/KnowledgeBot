@@ -36,6 +36,24 @@ body {
 }
 button, input { font: inherit; }
 button { color: inherit; cursor: pointer; }
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--lime);
+  outline-offset: 3px;
+}
+.skip-link {
+  position: fixed;
+  top: 10px;
+  left: 10px;
+  z-index: 50;
+  padding: 9px 12px;
+  border-radius: 8px;
+  color: var(--bg);
+  background: var(--lime);
+  transform: translateY(-150%);
+}
+.skip-link:focus { transform: translateY(0); }
 .app-shell { display: flex; min-height: 100vh; }
 .sidebar {
   width: 248px;

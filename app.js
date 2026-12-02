@@ -436,6 +436,19 @@ function addChatClearControl() {
   $(".chat-header-actions")?.prepend(button);
 }
 
+function addAccessibilityEnhancements() {
+  const main = $(".main-content");
+  main.id = "main-content";
+  main.tabIndex = -1;
+  const skip = document.createElement("button");
+  skip.className = "skip-link";
+  skip.textContent = "Skip to content";
+  skip.addEventListener("click", () => main.focus());
+  document.body.prepend(skip);
+  $("#toast")?.setAttribute("aria-live", "polite");
+  $("#chat-messages")?.setAttribute("aria-live", "polite");
+}
+
 function setupInteractions() {
   $$("[data-route]").forEach((element) => element.addEventListener("click", () => navigate(element.dataset.route)));
   $(".top-actions .icon-button[title='Search']").addEventListener("click", openSearch);
@@ -545,6 +558,7 @@ function initialize() {
   renderSources();
   renderMessages();
   addChatClearControl();
+  addAccessibilityEnhancements();
   setupInteractions();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   const route = window.location.hash.replace("#", "");

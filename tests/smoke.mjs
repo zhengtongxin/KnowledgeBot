@@ -32,6 +32,7 @@ assert.ok(app.includes("state.sources.slice(0, 6)"), "Missing source search entr
 assert.ok(app.includes("${state.settings.topK} candidates"), "Missing settings-aware trace");
 assert.ok(app.includes("popstate"), "Missing browser history navigation");
 assert.ok(app.includes("const lightweight"), "Missing storage fallback");
+assert.ok(app.includes("addAccessibilityEnhancements"), "Missing accessibility enhancements");
 
 assert.ok(css.includes("@media (max-width: 780px)"), "Missing mobile layout rules");
 assert.ok(html.includes("aria-label=\"Primary navigation\""), "Missing navigation accessibility label");
