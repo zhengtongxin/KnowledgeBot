@@ -727,6 +727,33 @@ kbd {
 }
 .search-results small { color: var(--dim); font-size: 10px; }
 .search-empty { padding: 28px 12px; color: var(--dim); text-align: center; font-size: 11px; }
+.source-viewer-dialog {
+  width: min(760px, 100%);
+  max-height: min(760px, 82vh);
+  display: flex;
+  flex-direction: column;
+  padding: 25px;
+  border: 1px solid var(--line-strong);
+  border-radius: 18px;
+  background: var(--panel-strong);
+  box-shadow: var(--shadow);
+}
+.source-viewer-dialog h2 { margin: 10px 0 7px; font-size: 24px; }
+.source-viewer-dialog > p { color: var(--muted); line-height: 1.55; }
+.source-preview {
+  flex: 1;
+  min-height: 220px;
+  overflow: auto;
+  margin: 18px 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  color: #d8e8f6;
+  background: rgba(4, 14, 25, .48);
+  font: 11px/1.75 "SFMono-Regular", Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .search-foot {
   display: flex;
   justify-content: space-between;

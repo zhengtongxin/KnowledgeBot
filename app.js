@@ -731,7 +731,7 @@ function renderSourceHealth() {
     const demoEntry = document.createElement("div");
     demoEntry.className = "panel demo-entry";
     demoEntry.id = "tongxin-demo-entry";
-    demoEntry.innerHTML = `<div class="panel-header"><div><h2>Tongxin Public Profile demo</h2><p>This public profile source is stored in an isolated demo workspace, not your default workspace.</p></div><span class="badge live">Public</span></div><div class="demo-entry-actions"><a class="primary-button compact" href="/?demo=tongxin-profile#chat">Open Tongxin Assistant →</a><a class="secondary-button compact" href="/?demo=tongxin-profile#knowledge">Open Demo Workspace</a></div>`;
+    demoEntry.innerHTML = `<div class="panel-header"><div><h2>Tongxin Public Profile demo</h2><p>This public profile source is stored in an isolated demo workspace, not your default workspace.</p></div><span class="badge live">Public</span></div><div class="demo-entry-actions"><a class="primary-button compact" href="/?demo=tongxin-profile#chat">Open Tongxin Assistant →</a><a class="secondary-button compact" href="/?demo=tongxin-profile&view-source=source-tongxin-public-profile#knowledge">View Profile Data</a><a class="secondary-button compact" href="/?demo=tongxin-profile#knowledge">Open Demo Workspace</a></div>`;
     page.appendChild(demoEntry);
   }
   let panel = $("#context-health");
@@ -782,6 +782,24 @@ function openSourceContextEditor(sourceId) {
       renderSourceHealth();
       backdrop.remove();
       showToast("Source context saved");
+    }
+  });
+}
+
+function openSourceViewer(sourceId) {
+  const source = state.sources.find((item) => item.id === sourceId);
+  if (!source || $("#source-viewer-backdrop")) return;
+  const backdrop = document.createElement("div");
+  backdrop.className = "search-backdrop";
+  backdrop.id = "source-viewer-backdrop";
+  backdrop.innerHTML = `<div class="source-viewer-dialog" role="dialog" aria-modal="true" aria-labelledby="source-viewer-title"><button class="modal-close" data-close-source-viewer>×</button><div class="eyebrow">Knowledge source</div><h2 id="source-viewer-title">${escapeHtml(source.name)}</h2><p>Review the exact evidence used by the assistant. Sensitive contact details are excluded from the share-safe demo.</p><pre class="source-preview">${escapeHtml(source.content || "No text content.")}</pre><div class="confirm-actions"><button class="secondary-button" data-close-source-viewer>Close</button><button class="primary-button" data-copy-source>Copy source text</button></div></div>`;
+  document.body.appendChild(backdrop);
+  trapFocus(backdrop);
+  backdrop.addEventListener("click", async (event) => {
+    if (event.target === backdrop || event.target.closest("[data-close-source-viewer]")) backdrop.remove();
+    if (event.target.closest("[data-copy-source]")) {
+      await navigator.clipboard?.writeText(source.content || "");
+      showToast("Source text copied");
     }
   });
 }
@@ -847,7 +865,7 @@ function renderGeneratedBots() {
     const demo = document.createElement("article");
     demo.className = "bot-card public-demo";
     demo.dataset.publicDemo = "tongxin-profile";
-    demo.innerHTML = `<div class="bot-card-top"><div class="bot-avatar" aria-hidden="true">in</div><span class="badge live">Public demo</span></div><h2>Tongxin Public Profile Assistant</h2><p>A share-safe assistant using Tongxin's LinkedIn URL, verified public GitHub signals, and clear evidence boundaries.</p><div class="bot-card-meta"><span>1 public source</span><span>Balanced retrieval</span><span>Isolated workspace</span></div><div class="bot-card-actions"><a class="primary-button compact" href="/?demo=tongxin-profile#chat">Open demo →</a><a class="secondary-button compact" href="/?demo=tongxin-profile#knowledge">View source</a></div>`;
+    demo.innerHTML = `<div class="bot-card-top"><div class="bot-avatar" aria-hidden="true">in</div><span class="badge live">Public demo</span></div><h2>Tongxin Public Profile Assistant</h2><p>A share-safe assistant using Tongxin's LinkedIn URL, verified public GitHub signals, and clear evidence boundaries.</p><div class="bot-card-meta"><span>2 profile sources</span><span>Balanced retrieval</span><span>Isolated workspace</span></div><div class="bot-card-actions"><a class="primary-button compact" href="/?demo=tongxin-profile#chat">Open demo →</a><a class="secondary-button compact" href="/?demo=tongxin-profile&view-source=source-tongxin-public-profile#knowledge">View data</a></div>`;
     grid.prepend(demo);
   }
   state.bots.forEach((bot) => {
@@ -1763,6 +1781,8 @@ async function initialize() {
   updateDates();
   setupInteractions();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  const viewSource = new URL(window.location.href).searchParams.get("view-source");
+  if (viewSource) setTimeout(() => openSourceViewer(viewSource), 0);
   const route = window.location.hash.replace("#", "");
   if (routeTitles[route]) navigate(route, false);
   const doc = new URL(window.location.href).searchParams.get("doc");
