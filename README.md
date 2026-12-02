@@ -12,6 +12,7 @@ Live site: https://knowledgebot-studio.vercel.app
 - Ephemeral server-side retrieval API with local fallback
 - Persistent IndexedDB source storage with `localStorage` metadata fallback
 - Recall, Balanced, and Precision retrieval profiles
+- Persistent generated chatbots with independent source scopes
 - Grounded chat preview with an internal response trace
 - Retrieval settings, command palette, evaluation exports, and trace exports
 - Installable PWA shell with an offline cache

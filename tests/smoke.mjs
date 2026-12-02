@@ -70,6 +70,8 @@ assert.ok(app.includes("Workspace backup exceeds the 25MB import limit"), "Missi
 assert.ok(app.includes("function createGeneratedBot"), "Missing generated chatbot workflow");
 assert.ok(app.includes("data-bot-chat"), "Missing generated chatbot navigation");
 assert.ok(app.includes('normalizedPrompt.includes("precision")'), "Missing bot precision inference");
+assert.ok(app.includes("activeBot.sourceIds.includes(source.id)"), "Missing bot source isolation");
+assert.ok(app.includes('scope.id = "bot-source-scope"'), "Missing bot source scope editor");
 assert.ok(app.includes("data-export-workspace"), "Missing workspace export");
 assert.ok(app.includes("data-import-workspace"), "Missing workspace import");
 

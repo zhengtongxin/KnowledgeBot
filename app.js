@@ -195,6 +195,7 @@ function normalizeWorkspaceBackup(imported) {
     description: String(bot?.description || "").slice(0, 180),
     prompt: String(bot?.prompt || "").slice(0, 2000),
     profile: ["recall", "balanced", "precision"].includes(bot?.profile) ? bot.profile : "balanced",
+    sourceIds: Array.isArray(bot?.sourceIds) ? bot.sourceIds.map(String).slice(0, 100) : [],
     sourceCount: Math.max(0, Math.floor(Number(bot?.sourceCount) || 0)),
     status: "Draft",
     createdAt: new Date().toISOString()
@@ -337,6 +338,30 @@ function openModal(type = "knowledge", bot = null) {
   $("#modal-input").value = bot?.prompt || (isBot ? "Answer customer questions from our help center and account database." : "Customer knowledge");
   $("#modal-form").dataset.type = type;
   $("#modal-form").dataset.botId = bot?.id || "";
+  $("#bot-source-scope")?.remove();
+  if (isBot) {
+    const scope = document.createElement("div");
+    scope.className = "bot-source-scope";
+    scope.id = "bot-source-scope";
+    const title = document.createElement("b");
+    title.textContent = "Source scope";
+    const hint = document.createElement("small");
+    hint.textContent = "Choose the knowledge this assistant can retrieve from.";
+    scope.append(title, hint);
+    const selected = new Set(bot?.sourceIds || state.sources.map((source) => source.id));
+    state.sources.slice(0, 12).forEach((source) => {
+      const label = document.createElement("label");
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.value = source.id;
+      checkbox.checked = selected.has(source.id);
+      const name = document.createElement("span");
+      name.textContent = source.name;
+      label.append(checkbox, name);
+      scope.appendChild(label);
+    });
+    $("#modal-form").insertBefore(scope, $("#modal-form button[type='submit']"));
+  }
   backdrop.classList.remove("hidden");
   trapFocus($(".modal", backdrop));
   setTimeout(() => $("#modal-input").focus(), 30);
@@ -448,7 +473,7 @@ function deriveBotName(prompt) {
   return "Custom Knowledge Assistant";
 }
 
-function createGeneratedBot(prompt, existingId = "") {
+function createGeneratedBot(prompt, existingId = "", sourceIds = null) {
   const normalizedPrompt = prompt.toLowerCase();
   const profile = normalizedPrompt.includes("precise") || normalizedPrompt.includes("precision") || normalizedPrompt.includes("accuracy")
     ? "precision"
@@ -462,7 +487,8 @@ function createGeneratedBot(prompt, existingId = "") {
     description: prompt.slice(0, 180),
     prompt: prompt.slice(0, 2000),
     profile,
-    sourceCount: state.sources.length,
+    sourceIds: Array.isArray(sourceIds) ? sourceIds.slice(0, 100) : (existingIndex >= 0 ? state.bots[existingIndex].sourceIds : state.sources.map((source) => source.id)),
+    sourceCount: Array.isArray(sourceIds) ? sourceIds.length : state.sources.length,
     status: "Draft",
     createdAt: new Date().toISOString()
   };
@@ -492,7 +518,7 @@ function renderGeneratedBots() {
     description.textContent = bot.description;
     const meta = document.createElement("div");
     meta.className = "bot-card-meta";
-    meta.innerHTML = `<span>${bot.sourceCount} sources</span><span>${bot.profile} retrieval</span><span>local draft</span>`;
+    meta.innerHTML = `<span>${bot.sourceIds?.length || bot.sourceCount} sources</span><span>${bot.profile} retrieval</span><span>local draft</span>`;
     const actions = document.createElement("div");
     actions.className = "bot-card-actions";
     const open = document.createElement("a");
@@ -519,11 +545,11 @@ function updateChatBotIdentity(bot) {
   if (chatInput) chatInput.placeholder = `Ask ${bot.name} anything…`;
 }
 
-function findTextEvidence(question) {
+function findTextEvidence(question, sources = state.sources) {
   const terms = question.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2);
   if (!terms.length) return null;
   let best = null;
-  state.sources.forEach((source) => {
+  sources.forEach((source) => {
     if (!source.content) return;
     const sentences = source.content.split(/(?<=[.!?])\s+/).filter(Boolean);
     sentences.forEach((sentence) => {
@@ -535,9 +561,9 @@ function findTextEvidence(question) {
   return best && best.score >= 2 ? best : null;
 }
 
-function answerFor(question) {
+function answerFor(question, sources = state.sources) {
   const normalized = question.toLowerCase();
-  const evidence = findTextEvidence(question);
+  const evidence = findTextEvidence(question, sources);
   if (evidence) {
     return {
       text: `Based on the connected workspace: ${evidence.sentence.trim()}`,
@@ -632,7 +658,7 @@ function updateTrace(answer) {
   }
 }
 
-async function requestServerAnswer(question, traceId, timeoutMs = 8000) {
+async function requestServerAnswer(question, traceId, timeoutMs = 8000, sources = state.sources) {
   const controller = new AbortController();
   const timeout = new Promise((_, reject) => {
     const timer = setTimeout(() => {
@@ -647,7 +673,7 @@ async function requestServerAnswer(question, traceId, timeoutMs = 8000) {
     signal: controller.signal,
     body: JSON.stringify({
       question,
-      sources: state.sources.filter((source) => source.content).slice(0, 25),
+      sources: sources.filter((source) => source.content).slice(0, 25),
       profile: state.profile,
       topK: state.settings.topK,
       traceId
@@ -678,14 +704,18 @@ async function handleQuestion(question) {
   $("#chat-messages").appendChild(loading);
   $("#chat-messages").scrollTop = $("#chat-messages").scrollHeight;
   const traceId = globalThis.crypto?.randomUUID?.() || `kb_${Date.now().toString(36)}`;
-  let answer = answerFor(clean);
+  const activeBot = state.bots.find((bot) => bot.id === state.activeBotId);
+  const scopedSources = Array.isArray(activeBot?.sourceIds)
+    ? state.sources.filter((source) => activeBot.sourceIds.includes(source.id))
+    : state.sources;
+  let answer = answerFor(clean, scopedSources);
   answer.traceId = traceId;
-  const searchableSources = state.sources.filter((source) => source.content).slice(0, 25);
+  const searchableSources = scopedSources.filter((source) => source.content).slice(0, 25);
   if (state.settings.serverRetrieval !== false && searchableSources.length) {
     try {
-      answer = await requestServerAnswer(clean, traceId);
+      answer = await requestServerAnswer(clean, traceId, 8000, scopedSources);
     } catch {
-      answer = answerFor(clean);
+      answer = answerFor(clean, scopedSources);
       answer.traceId = traceId;
       answer.retrievalMode = "local fallback";
     }
@@ -1107,9 +1137,10 @@ function setupInteractions() {
     const type = event.currentTarget.dataset.type;
     const value = $("#modal-input").value.trim() || "New source";
     const botId = event.currentTarget.dataset.botId || "";
+    const sourceIds = $$("#bot-source-scope input:checked").map((checkbox) => checkbox.value);
     closeModal();
     if (type === "bot") {
-      const bot = createGeneratedBot(value, botId);
+      const bot = createGeneratedBot(value, botId, sourceIds);
       navigate("chatbots");
       showToast(`${bot.name} ${botId ? "updated" : "generated"} · review the draft`);
     } else {

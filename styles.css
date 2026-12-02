@@ -498,6 +498,30 @@ select:focus-visible {
 .modal input { width: 100%; padding: 11px 12px; border: 1px solid var(--line-strong); border-radius: 9px; outline: none; color: var(--text); background: rgba(4, 14, 25, .45); }
 .modal input:focus { border-color: var(--lime); }
 .modal-options { display: flex; gap: 6px; flex-wrap: wrap; }
+.bot-source-scope {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  max-height: 180px;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: rgba(4, 14, 25, .25);
+}
+.bot-source-scope > b, .bot-source-scope > small { grid-column: 1 / -1; }
+.bot-source-scope > small { color: var(--dim); }
+.bot-source-scope label {
+  display: flex;
+  grid-template-columns: none;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 10px;
+}
+.bot-source-scope label span { min-width: 0; overflow-wrap: anywhere; }
+.bot-source-scope input { width: auto; accent-color: var(--lime); }
 .option-chip { padding: 7px 10px; border: 1px solid var(--line); border-radius: 20px; color: var(--muted); background: transparent; font-size: 10px; }
 .option-chip.selected { border-color: var(--lime); color: var(--lime); background: rgba(200, 243, 107, .1); }
 .toast { position: fixed; right: 25px; bottom: 25px; z-index: 20; display: flex; align-items: center; gap: 9px; padding: 13px 16px; border: 1px solid rgba(110, 231, 183, .3); border-radius: 11px; color: var(--text); background: #142c3b; box-shadow: var(--shadow); animation: toast-in .25s ease; }
