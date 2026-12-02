@@ -30,6 +30,8 @@ const state = {
   sourceCount: 18,
   sources: [],
   messages: [],
+  bots: [],
+  activeBotId: "acme-assistant",
   querySequence: 0,
   settings: { topK: 24, rerank: true, abstain: true, serverRetrieval: true }
 };
@@ -148,6 +150,8 @@ function saveState() {
     profile: state.profile,
     sources: state.sources.map((source) => source.persistedInDb ? { ...source, content: "" } : source),
     messages: state.messages,
+    bots: state.bots,
+    activeBotId: state.activeBotId,
     sourceCount: state.sourceCount,
     settings: state.settings
   };
@@ -185,12 +189,24 @@ function normalizeWorkspaceBackup(imported) {
     text: String(message?.text || "").slice(0, 20000),
     meta: String(message?.meta || "restored").slice(0, 80)
   })).filter((message) => message.text);
+  const bots = Array.isArray(imported.bots) ? imported.bots.slice(0, 50).map((bot, index) => ({
+    id: String(bot?.id || `bot-${Date.now().toString(36)}-${index}`),
+    name: String(bot?.name || "Imported Assistant").slice(0, 80),
+    description: String(bot?.description || "").slice(0, 180),
+    prompt: String(bot?.prompt || "").slice(0, 2000),
+    profile: ["recall", "balanced", "precision"].includes(bot?.profile) ? bot.profile : "balanced",
+    sourceCount: Math.max(0, Math.floor(Number(bot?.sourceCount) || 0)),
+    status: "Draft",
+    createdAt: new Date().toISOString()
+  })) : [];
   const settings = imported.settings || {};
   const sourceCount = Number(imported.sourceCount);
   return {
     profile: profileData[imported.profile] ? imported.profile : "balanced",
     sources,
     messages,
+    bots,
+    activeBotId: String(imported.activeBotId || bots[0]?.id || "acme-assistant"),
     sourceCount: Number.isFinite(sourceCount) && sourceCount >= 0 ? Math.floor(sourceCount) : 18 + sources.length,
     settings: {
       topK: [12, 24, 48].includes(Number(settings.topK)) ? Number(settings.topK) : 24,
@@ -207,12 +223,16 @@ function loadState() {
     state.profile = saved.profile || "balanced";
     state.sources = Array.isArray(saved.sources) ? saved.sources : [];
     state.messages = Array.isArray(saved.messages) ? saved.messages : [];
+    state.bots = Array.isArray(saved.bots) ? saved.bots : [];
+    state.activeBotId = String(saved.activeBotId || "acme-assistant");
     state.sourceCount = Number(saved.sourceCount) || 18;
     state.settings = { topK: 24, rerank: true, abstain: true, serverRetrieval: true, ...(saved.settings || {}) };
   } catch {
     state.profile = "balanced";
     state.sources = [];
     state.messages = [];
+    state.bots = [];
+    state.activeBotId = "acme-assistant";
     state.sourceCount = 18;
     state.settings = { topK: 24, rerank: true, abstain: true, serverRetrieval: true };
   }
@@ -308,14 +328,15 @@ function syncSourceFilter(value, updateHistory = true) {
   history[updateHistory ? "pushState" : "replaceState"]({ source: value }, "", url);
 }
 
-function openModal(type = "knowledge") {
+function openModal(type = "knowledge", bot = null) {
   const backdrop = $("#modal-backdrop");
   const isBot = type === "bot";
-  $("#modal-eyebrow").textContent = isBot ? "Generate chatbot" : "New knowledge base";
-  $("#modal-title").textContent = isBot ? "Describe the job your bot should do." : "Give your answer engine a home.";
-  $("#modal-copy").textContent = isBot ? "We will infer the right retrieval profile, source scope, and response style." : "Start with a name and a few sources. You can add more at any time.";
-  $("#modal-input").value = isBot ? "Answer customer questions from our help center and account database." : "Customer knowledge";
+  $("#modal-eyebrow").textContent = bot ? "Configure chatbot" : isBot ? "Generate chatbot" : "New knowledge base";
+  $("#modal-title").textContent = bot ? "Tune the answer job." : isBot ? "Describe the job your bot should do." : "Give your answer engine a home.";
+  $("#modal-copy").textContent = bot ? "Update the prompt and the bot will be regenerated from your workspace." : isBot ? "We will infer the right retrieval profile, source scope, and response style." : "Start with a name and a few sources. You can add more at any time.";
+  $("#modal-input").value = bot?.prompt || (isBot ? "Answer customer questions from our help center and account database." : "Customer knowledge");
   $("#modal-form").dataset.type = type;
+  $("#modal-form").dataset.botId = bot?.id || "";
   backdrop.classList.remove("hidden");
   trapFocus($(".modal", backdrop));
   setTimeout(() => $("#modal-input").focus(), 30);
@@ -417,6 +438,85 @@ function updateSuggestions() {
     button.textContent = `Summarize ${source.name}`;
     container.appendChild(button);
   });
+}
+
+function deriveBotName(prompt) {
+  const normalized = prompt.toLowerCase();
+  if (normalized.includes("customer") || normalized.includes("support")) return "Customer Support Copilot";
+  if (normalized.includes("research") || normalized.includes("report")) return "Research Analyst";
+  if (normalized.includes("billing") || normalized.includes("account")) return "Account Assistant";
+  return "Custom Knowledge Assistant";
+}
+
+function createGeneratedBot(prompt, existingId = "") {
+  const normalizedPrompt = prompt.toLowerCase();
+  const profile = normalizedPrompt.includes("precise") || normalizedPrompt.includes("precision") || normalizedPrompt.includes("accuracy")
+    ? "precision"
+    : normalizedPrompt.includes("recall") || normalizedPrompt.includes("everything")
+      ? "recall"
+      : "balanced";
+  const existingIndex = state.bots.findIndex((bot) => bot.id === existingId);
+  const bot = {
+    id: existingId || `bot-${Date.now().toString(36)}`,
+    name: deriveBotName(prompt),
+    description: prompt.slice(0, 180),
+    prompt: prompt.slice(0, 2000),
+    profile,
+    sourceCount: state.sources.length,
+    status: "Draft",
+    createdAt: new Date().toISOString()
+  };
+  if (existingIndex >= 0) state.bots[existingIndex] = { ...state.bots[existingIndex], ...bot };
+  else state.bots.unshift(bot);
+  state.activeBotId = bot.id;
+  saveState();
+  renderGeneratedBots();
+  updateChatBotIdentity(bot);
+  return bot;
+}
+
+function renderGeneratedBots() {
+  const grid = $(".bot-grid");
+  if (!grid) return;
+  $$("[data-generated-bot]", grid).forEach((card) => card.remove());
+  state.bots.forEach((bot) => {
+    const card = document.createElement("article");
+    card.className = "bot-card generated";
+    card.dataset.generatedBot = bot.id;
+    const top = document.createElement("div");
+    top.className = "bot-card-top";
+    top.innerHTML = `<div class="bot-avatar purple" aria-hidden="true">✦</div><span class="badge">Draft</span>`;
+    const title = document.createElement("h2");
+    title.textContent = bot.name;
+    const description = document.createElement("p");
+    description.textContent = bot.description;
+    const meta = document.createElement("div");
+    meta.className = "bot-card-meta";
+    meta.innerHTML = `<span>${bot.sourceCount} sources</span><span>${bot.profile} retrieval</span><span>local draft</span>`;
+    const actions = document.createElement("div");
+    actions.className = "bot-card-actions";
+    const open = document.createElement("a");
+    open.className = "primary-button compact";
+    open.href = "#chat";
+    open.dataset.botChat = bot.id;
+    open.textContent = "Open chat →";
+    const configure = document.createElement("button");
+    configure.className = "secondary-button compact";
+    configure.dataset.botConfig = bot.id;
+    configure.textContent = "Configure";
+    actions.append(open, configure);
+    card.append(top, title, description, meta, actions);
+    grid.appendChild(card);
+  });
+  const botCount = $(".nav-item[data-route='chatbots'] em");
+  if (botCount) botCount.textContent = String(3 + state.bots.length);
+}
+
+function updateChatBotIdentity(bot) {
+  const label = $(".chat-header .eyebrow");
+  if (label) label.textContent = `${bot.name} / Live preview`;
+  const chatInput = $("#chat-input");
+  if (chatInput) chatInput.placeholder = `Ask ${bot.name} anything…`;
 }
 
 function findTextEvidence(question) {
@@ -862,6 +962,8 @@ function openSettings() {
       state.profile = normalized.profile;
       state.sources = normalized.sources;
       state.messages = normalized.messages;
+      state.bots = normalized.bots;
+      state.activeBotId = normalized.activeBotId;
       state.sourceCount = normalized.sourceCount;
       state.settings = normalized.settings;
       saveState();
@@ -957,7 +1059,10 @@ function setupInteractions() {
     const action = element.dataset.action;
     if (action === "create-kb") openModal("knowledge");
     if (action === "create-bot") openModal("bot");
-    if (action === "configure-bot") showToast("Configuration drawer is ready for your backend");
+    if (action === "configure-bot") {
+      const activeBot = state.bots.find((bot) => bot.id === state.activeBotId);
+      openModal("bot", activeBot || { id: "", prompt: "Answer questions from the connected workspace with concise, grounded responses." });
+    }
     if (action === "connect-source") showToast("Connector setup opened");
     if (action === "open-settings") openSettings();
     if (action === "export-report") exportReport();
@@ -980,14 +1085,33 @@ function setupInteractions() {
     button.classList.add("selected");
   }));
   $$(".docs-link").forEach((button) => button.addEventListener("click", () => setDocumentTab(button.dataset.doc)));
+  $(".bot-grid").addEventListener("click", (event) => {
+    const chatLink = event.target.closest("[data-bot-chat]");
+    const configButton = event.target.closest("[data-bot-config]");
+    const botId = chatLink?.dataset.botChat || configButton?.dataset.botConfig;
+    const bot = state.bots.find((item) => item.id === botId);
+    if (!bot) return;
+    if (chatLink) {
+      event.preventDefault();
+      state.activeBotId = bot.id;
+      state.profile = bot.profile;
+      saveState();
+      setProfile(bot.profile, false);
+      updateChatBotIdentity(bot);
+      navigate("chat");
+    }
+    if (configButton) openModal("bot", bot);
+  });
   $("#modal-form").addEventListener("submit", (event) => {
     event.preventDefault();
     const type = event.currentTarget.dataset.type;
     const value = $("#modal-input").value.trim() || "New source";
+    const botId = event.currentTarget.dataset.botId || "";
     closeModal();
     if (type === "bot") {
+      const bot = createGeneratedBot(value, botId);
       navigate("chatbots");
-      showToast("Chatbot generated · review the draft");
+      showToast(`${bot.name} ${botId ? "updated" : "generated"} · review the draft`);
     } else {
       addSource(value, "PDF");
       navigate("knowledge");
@@ -1088,6 +1212,9 @@ async function initialize() {
   renderSources();
   updateSuggestions();
   renderMessages();
+  renderGeneratedBots();
+  const activeBot = state.bots.find((bot) => bot.id === state.activeBotId);
+  if (activeBot) updateChatBotIdentity(activeBot);
   addChatClearControl();
   addChatProfileControl();
   addSourceFilterControl();

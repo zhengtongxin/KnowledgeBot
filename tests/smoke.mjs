@@ -67,6 +67,9 @@ assert.ok(app.includes("function normalizeWorkspaceBackup"), "Missing workspace 
 assert.ok(app.includes("No matching pages or sources"), "Missing search empty state");
 assert.ok(app.includes("async function updateStorageUsage"), "Missing storage usage reporting");
 assert.ok(app.includes("Workspace backup exceeds the 25MB import limit"), "Missing backup import size guard");
+assert.ok(app.includes("function createGeneratedBot"), "Missing generated chatbot workflow");
+assert.ok(app.includes("data-bot-chat"), "Missing generated chatbot navigation");
+assert.ok(app.includes('normalizedPrompt.includes("precision")'), "Missing bot precision inference");
 assert.ok(app.includes("data-export-workspace"), "Missing workspace export");
 assert.ok(app.includes("data-import-workspace"), "Missing workspace import");
 
