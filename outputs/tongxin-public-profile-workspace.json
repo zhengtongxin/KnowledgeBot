@@ -1,0 +1,48 @@
+{
+  "exportedAt": "2026-12-02T00:00:00.000Z",
+  "profile": "balanced",
+  "sourceCount": 19,
+  "activeBotId": "bot-tongxin-public-profile",
+  "messagesByBot": {},
+  "messages": [],
+  "reviews": [],
+  "goldenCases": [],
+  "settings": {
+    "topK": 24,
+    "rerank": true,
+    "abstain": true,
+    "serverRetrieval": true,
+    "guardrailMode": "enforce",
+    "piiRedaction": true
+  },
+  "sources": [
+    {
+      "id": "source-tongxin-public-profile",
+      "name": "Tongxin Public Profile",
+      "type": "TXT",
+      "status": "Indexed",
+      "detail": "Public profile facts and response boundaries",
+      "content": "Tongxin Zheng / zhengtongxin public profile brief.\n\nIdentity and links\n- Name shown publicly: Tongxin Zheng.\n- GitHub username: zhengtongxin.\n- LinkedIn profile: https://www.linkedin.com/in/zhengtongxin/\n- GitHub profile: https://github.com/zhengtongxin\n\nImportant evidence boundary\n- The LinkedIn profile URL is known, but the detailed LinkedIn profile content was not publicly accessible in the automated browser because LinkedIn redirected to an authentication wall.\n- Do not invent LinkedIn job titles, employers, education, dates, skills, recommendations, or contact details.\n- When asked for LinkedIn-only information, say that the detailed profile content is not included in the current knowledge base and suggest checking the LinkedIn profile directly.\n\nVerified public GitHub signals\n- GitHub profile shows 3 public repositories.\n- The public repositories shown are poker-trainer, tx-learns, and KnowledgeBot.\n- The profile showed 986 contributions in the last year.\n- KnowledgeBot is a public JavaScript repository.\n- Recent public contribution activity showed 62 commits in zhengtongxin/KnowledgeBot and recent pull-request/code-review activity in zhengtongxin/tx-learns.\n\nCurrent project context\n- KnowledgeBot Studio is a product prototype for turning growing business knowledge into grounded, answer-only chatbots.\n- The live project is https://knowledgebot-studio.vercel.app.\n- The source repository is https://github.com/zhengtongxin/KnowledgeBot.\n- The project currently includes hybrid retrieval, source scopes, traces, evaluations, human review, privacy controls, workspace switching, and a server retrieval API.\n\nResponse policy\n- Distinguish clearly between LinkedIn information and GitHub information.\n- Cite the public URL when mentioning LinkedIn or GitHub.\n- Keep answers concise and factual.\n- If a question asks for private, sensitive, or unavailable information, state the limitation instead of guessing.",
+      "persistedInDb": true,
+      "context": {
+        "owner": "Tongxin Zheng",
+        "authority": "approved",
+        "classification": "internal",
+        "reviewDate": "2026-12-02"
+      }
+    }
+  ],
+  "bots": [
+    {
+      "id": "bot-tongxin-public-profile",
+      "name": "Tongxin Public Profile Assistant",
+      "description": "A share-safe assistant that answers from Tongxin's LinkedIn URL, public GitHub signals, and the KnowledgeBot project context.",
+      "prompt": "You are Tongxin Public Profile Assistant. Answer only from the connected public-profile source. Clearly distinguish LinkedIn facts from GitHub facts. Never invent LinkedIn job titles, employers, education, dates, skills, recommendations, or contact details. If a question requires LinkedIn-only information that is missing, say the detailed LinkedIn content is not available in the current knowledge base and link to the LinkedIn profile. Keep answers concise, factual, and safe to share.",
+      "profile": "balanced",
+      "sourceIds": ["source-tongxin-public-profile"],
+      "sourceCount": 1,
+      "status": "Draft",
+      "createdAt": "2026-12-02T00:00:00.000Z"
+    }
+  ]
+}

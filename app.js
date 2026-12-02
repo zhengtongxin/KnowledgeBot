@@ -78,11 +78,41 @@ function writeWorkspaceIndex(index) {
 
 function initializeWorkspace() {
   const index = readWorkspaceIndex();
-  const activeId = index.activeWorkspaceId && index.workspaces[index.activeWorkspaceId] ? index.activeWorkspaceId : "default";
+  const demoRequested = new URL(window.location.href).searchParams.get("demo") === "tongxin-profile";
+  const demoWorkspaceId = "demo-tongxin-profile";
+  if (demoRequested && !index.workspaces[demoWorkspaceId]) {
+    index.workspaces[demoWorkspaceId] = {
+      id: demoWorkspaceId,
+      name: "Tongxin Public Profile",
+      stateKey: workspaceStateKey(demoWorkspaceId)
+    };
+  }
+  const requestedId = demoRequested ? demoWorkspaceId : index.activeWorkspaceId;
+  const activeId = requestedId && index.workspaces[requestedId] ? requestedId : "default";
   index.activeWorkspaceId = activeId;
   writeWorkspaceIndex(index);
   state.workspaceId = activeId;
   state.workspaceName = index.workspaces[activeId]?.name || "Acme Research";
+}
+
+async function loadDemoWorkspace() {
+  if (state.workspaceId !== "demo-tongxin-profile" || state.sources.length || state.bots.length) return false;
+  const response = await fetch("/outputs/tongxin-public-profile-workspace.json", { cache: "no-store" });
+  if (!response.ok) return false;
+  const normalized = normalizeWorkspaceBackup(await response.json());
+  state.profile = normalized.profile;
+  state.sources = normalized.sources;
+  state.messages = normalized.messages;
+  state.messagesByBot = normalized.messagesByBot;
+  state.bots = normalized.bots;
+  state.activeBotId = normalized.activeBotId;
+  state.reviews = normalized.reviews;
+  state.goldenCases = normalized.goldenCases;
+  state.sourceCount = normalized.sourceCount;
+  state.settings = normalized.settings;
+  saveState();
+  await Promise.all(state.sources.filter((source) => source.content).map((source) => saveSourceContent(source)));
+  return true;
 }
 
 function openDatabase() {
@@ -1635,6 +1665,7 @@ async function initialize() {
   initializeWorkspace();
   loadState();
   await hydrateSourceContents();
+  await loadDemoWorkspace();
   addFDEPlaybookDocs();
   upgradeRouteLinks();
   $("#prompt-code").textContent = implementationPrompt;
