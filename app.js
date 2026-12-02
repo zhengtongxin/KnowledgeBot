@@ -332,7 +332,21 @@ function setProfile(profile, notify = true, persist = true) {
   $("#recall-value").textContent = data.recall;
   $("#precision-value").textContent = data.precision;
   $("#latency-value").textContent = data.latency;
+  const chatProfile = $("#chat-profile-select");
+  if (chatProfile) chatProfile.value = profile;
   if (notify) showToast(`${data.title} selected`);
+}
+
+function addChatProfileControl() {
+  const heading = $(".trace-heading");
+  if (!heading) return;
+  const label = document.createElement("label");
+  label.className = "trace-profile-control";
+  label.innerHTML = `<span>Retrieval profile</span><select id="chat-profile-select" aria-label="Retrieval profile"><option value="recall">Recall</option><option value="balanced">Balanced</option><option value="precision">Precision</option></select>`;
+  heading.insertBefore(label, $(".badge", heading));
+  const select = $("#chat-profile-select", label);
+  select.value = state.profile;
+  select.addEventListener("change", () => setProfile(select.value));
 }
 
 function openSearch() {
@@ -640,6 +654,7 @@ function initialize() {
   renderSources();
   renderMessages();
   addChatClearControl();
+  addChatProfileControl();
   addAccessibilityEnhancements();
   setupInteractions();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});

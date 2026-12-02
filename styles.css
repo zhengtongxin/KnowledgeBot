@@ -354,6 +354,25 @@ select:focus-visible {
 .trace-panel { padding: 21px; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(13, 27, 45, .74); }
 .trace-heading { display: flex; justify-content: space-between; align-items: flex-start; }
 .trace-heading h2 { margin: 7px 0 0; font-size: 22px; letter-spacing: -.05em; }
+.trace-profile-control {
+  display: grid;
+  gap: 5px;
+  margin-left: auto;
+  margin-right: 10px;
+  color: var(--dim);
+  font-size: 8px;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+.trace-profile-control select {
+  min-width: 92px;
+  padding: 6px 7px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--panel-strong);
+  font-size: 10px;
+}
 .trace-id { display: block; color: var(--dim); font: 8px "SFMono-Regular", Consolas, monospace; margin-top: 5px; }
 .trace-card { padding: 15px; margin-top: 22px; border: 1px solid rgba(200, 243, 107, .18); border-radius: 13px; background: rgba(200, 243, 107, .05); }
 .trace-card-head { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; }
