@@ -217,6 +217,9 @@ function updateTrace(answer) {
   $("#trace-confidence").textContent = answer.confidence;
   $(".confidence-bar span").style.width = answer.confidence;
   $(".trace-stats").innerHTML = `<span>${answer.chunks}</span><span>${answer.sources}</span><span>${answer.abstained ? "1.1s" : "1.8s"}</span>`;
+  const timelineDetails = $$(".timeline-item small");
+  if (timelineDetails[1]) timelineDetails[1].textContent = `${state.settings.topK} candidates → ${answer.chunks}`;
+  if (timelineDetails[2]) timelineDetails[2].textContent = state.settings.rerank ? "Reranked evidence · freshness weighted" : "Ranked without cross-encoder reranking";
   const badge = $(".trace-heading .badge");
   badge.textContent = answer.abstained ? "Abstained" : "Grounded";
   badge.className = answer.abstained ? "badge warning" : "badge success";
