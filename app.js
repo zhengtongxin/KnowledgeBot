@@ -262,9 +262,9 @@ function handleQuestion(question) {
   }, 720);
 }
 
-function setProfile(profile, notify = true) {
+function setProfile(profile, notify = true, persist = true) {
   state.profile = profile;
-  saveState();
+  if (persist) saveState();
   const data = profileData[profile];
   $$("#profile-control button").forEach((button) => button.classList.toggle("selected", button.dataset.profile === profile));
   $("#profile-score").textContent = data.score;
@@ -335,7 +335,7 @@ function openSettings() {
   const backdrop = document.createElement("div");
   backdrop.className = "search-backdrop";
   backdrop.id = "settings-backdrop";
-  backdrop.innerHTML = `<div class="modal settings-modal"><button class="modal-close" data-close-settings>×</button><div class="eyebrow">Retrieval controls</div><h2>Shape the answer path.</h2><p>These controls map directly to the production retrieval profile.</p><div class="settings-form"><label class="setting-row"><span>Candidate depth</span><select id="setting-topk"><option value="12">12 · fast</option><option value="24">24 · balanced</option><option value="48">48 · deep</option></select></label><label class="toggle-row"><span><b>Cross-encoder reranking</b><small>Reorder evidence before generation.</small></span><input id="setting-rerank" type="checkbox" /></label><label class="toggle-row"><span><b>Abstain on weak evidence</b><small>Prefer a clear boundary over a guess.</small></span><input id="setting-abstain" type="checkbox" /></label></div><button class="primary-button full" data-save-settings>Save retrieval settings →</button></div>`;
+  backdrop.innerHTML = `<div class="modal settings-modal"><button class="modal-close" data-close-settings>×</button><div class="eyebrow">Retrieval controls</div><h2>Shape the answer path.</h2><p>These controls map directly to the production retrieval profile.</p><div class="settings-form"><label class="setting-row"><span>Candidate depth</span><select id="setting-topk"><option value="12">12 · fast</option><option value="24">24 · balanced</option><option value="48">48 · deep</option></select></label><label class="toggle-row"><span><b>Cross-encoder reranking</b><small>Reorder evidence before generation.</small></span><input id="setting-rerank" type="checkbox" /></label><label class="toggle-row"><span><b>Abstain on weak evidence</b><small>Prefer a clear boundary over a guess.</small></span><input id="setting-abstain" type="checkbox" /></label></div><button class="primary-button full" data-save-settings>Save retrieval settings →</button><button class="danger-button full" data-clear-local>Clear all local data</button></div>`;
   document.body.appendChild(backdrop);
   $("#setting-topk", backdrop).value = String(state.settings.topK);
   $("#setting-rerank", backdrop).checked = state.settings.rerank;
@@ -351,6 +351,10 @@ function openSettings() {
       saveState();
       backdrop.remove();
       showToast("Retrieval settings saved");
+    }
+    if (event.target.closest("[data-clear-local]")) {
+      localStorage.removeItem(STORAGE_KEY);
+      window.location.reload();
     }
   });
 }
@@ -494,7 +498,7 @@ function setupInteractions() {
 function initialize() {
   loadState();
   $("#prompt-code").textContent = implementationPrompt;
-  setProfile(state.profile, false);
+  setProfile(state.profile, false, false);
   renderSources();
   renderMessages();
   setupInteractions();

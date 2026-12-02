@@ -144,6 +144,17 @@ button { color: inherit; cursor: pointer; }
 .primary-button.small, .secondary-button.small { padding: 8px 12px; font-size: 12px; }
 .primary-button.compact, .secondary-button.compact { padding: 9px 12px; font-size: 12px; }
 .primary-button.full, .secondary-button.full { width: 100%; }
+.danger-button {
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px 16px;
+  border: 1px solid rgba(255, 141, 148, .25);
+  border-radius: 10px;
+  color: var(--danger);
+  background: rgba(255, 141, 148, .07);
+  font-weight: 700;
+}
+.danger-button:hover { background: rgba(255, 141, 148, .13); }
 .text-button { padding: 0; background: transparent; color: var(--lime); font-size: 12px; }
 .text-button:hover { color: #e3ffa6; }
 .page { display: none; max-width: 1320px; margin: 0 auto; padding-top: 42px; }
