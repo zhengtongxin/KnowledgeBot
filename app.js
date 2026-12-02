@@ -28,7 +28,7 @@ const state = {
   sourceCount: 18,
   sources: [],
   messages: [],
-  settings: { topK: 24, rerank: true, abstain: true }
+  settings: { topK: 24, rerank: true, abstain: true, serverRetrieval: true }
 };
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -73,13 +73,13 @@ function loadState() {
     state.sources = Array.isArray(saved.sources) ? saved.sources : [];
     state.messages = Array.isArray(saved.messages) ? saved.messages : [];
     state.sourceCount = Number(saved.sourceCount) || 18;
-    state.settings = { topK: 24, rerank: true, abstain: true, ...(saved.settings || {}) };
+    state.settings = { topK: 24, rerank: true, abstain: true, serverRetrieval: true, ...(saved.settings || {}) };
   } catch {
     state.profile = "balanced";
     state.sources = [];
     state.messages = [];
     state.sourceCount = 18;
-    state.settings = { topK: 24, rerank: true, abstain: true };
+    state.settings = { topK: 24, rerank: true, abstain: true, serverRetrieval: true };
   }
 }
 
@@ -244,11 +244,32 @@ function updateTrace(answer) {
   }
 }
 
-function handleQuestion(question) {
+async function handleQuestion(question) {
   const clean = question.trim();
   if (!clean) return;
   renderMessage("user", clean);
-  const answer = answerFor(clean);
+  let answer = answerFor(clean);
+  const searchableSources = state.sources.filter((source) => source.content).slice(0, 25);
+  if (state.settings.serverRetrieval !== false && searchableSources.length) {
+    try {
+      const response = await fetch("/api/retrieve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question: clean,
+          sources: searchableSources,
+          profile: state.profile,
+          topK: state.settings.topK
+        })
+      });
+      if (response.ok) {
+        const remote = await response.json();
+        answer = { ...remote, text: remote.text || remote.answer };
+      }
+    } catch {
+      answer = answerFor(clean);
+    }
+  }
   const confidence = Number.parseInt(answer.confidence, 10);
   if (state.profile === "recall") {
     answer.confidence = `${Math.min(confidence + 2, 98)}%`;
@@ -370,6 +391,12 @@ function openSettings() {
   $("#setting-topk", backdrop).value = String(state.settings.topK);
   $("#setting-rerank", backdrop).checked = state.settings.rerank;
   $("#setting-abstain", backdrop).checked = state.settings.abstain;
+  const settingsForm = $(".settings-form", backdrop);
+  const serverLabel = document.createElement("label");
+  serverLabel.className = "toggle-row";
+  serverLabel.innerHTML = `<span><b>Server-side retrieval</b><small>Process query text and uploaded text ephemerally in the Vercel retrieval function.</small></span><input id="setting-server-retrieval" type="checkbox" />`;
+  settingsForm.appendChild(serverLabel);
+  $("#setting-server-retrieval", backdrop).checked = state.settings.serverRetrieval !== false;
   const importInput = $("#workspace-import", backdrop);
   backdrop.addEventListener("click", (event) => {
     if (event.target === backdrop || event.target.closest("[data-close-settings]")) backdrop.remove();
@@ -377,7 +404,8 @@ function openSettings() {
       state.settings = {
         topK: Number($("#setting-topk", backdrop).value),
         rerank: $("#setting-rerank", backdrop).checked,
-        abstain: $("#setting-abstain", backdrop).checked
+        abstain: $("#setting-abstain", backdrop).checked,
+        serverRetrieval: $("#setting-server-retrieval", backdrop).checked
       };
       saveState();
       backdrop.remove();
@@ -410,7 +438,7 @@ function openSettings() {
       state.sources = imported.sources;
       state.messages = imported.messages;
       state.sourceCount = Number(imported.sourceCount) || 18 + imported.sources.length;
-      state.settings = { topK: 24, rerank: true, abstain: true, ...(imported.settings || {}) };
+      state.settings = { topK: 24, rerank: true, abstain: true, serverRetrieval: true, ...(imported.settings || {}) };
       saveState();
       window.location.reload();
     } catch {

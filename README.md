@@ -9,6 +9,7 @@ Live site: https://knowledgebot-studio.vercel.app
 - Workspace dashboard with knowledge activity and quality metrics
 - File upload and connector onboarding flows
 - Browser-side retrieval for uploaded `.txt`, `.md`, `.csv`, and `.json` content
+- Ephemeral server-side retrieval API with local fallback
 - Persistent local workspace state
 - Recall, Balanced, and Precision retrieval profiles
 - Grounded chat preview with an internal response trace

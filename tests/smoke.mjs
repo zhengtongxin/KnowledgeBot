@@ -9,6 +9,7 @@ const [html, css, app, manifest, serviceWorker] = await Promise.all([
   readFile(new URL("../manifest.json", import.meta.url), "utf8"),
   readFile(new URL("../sw.js", import.meta.url), "utf8")
 ]);
+const api = await readFile(new URL("../api/retrieve.js", import.meta.url), "utf8");
 
 new vm.Script(app, { filename: "app.js" });
 
@@ -48,5 +49,8 @@ assert.ok(html.includes('rel="manifest"'), "Missing PWA manifest");
 assert.ok(JSON.parse(manifest).display === "standalone", "Manifest is not installable");
 assert.ok(serviceWorker.includes("CACHE_NAME"), "Missing offline cache");
 assert.ok(serviceWorker.includes("knowledgebot-studio-v2"), "Missing cache version bump");
+assert.ok(api.includes("function retrieveEvidence"), "Missing server retrieval API");
+assert.ok(app.includes('fetch("/api/retrieve"'), "Missing client retrieval API integration");
+assert.ok(app.includes("remote.text || remote.answer"), "Missing API response mapping");
 
 console.log(`Smoke checks passed: ${requiredRoutes.length} routes, 5 interactive systems, responsive layout.`);

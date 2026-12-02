@@ -13,4 +13,7 @@ jobs:
         with:
           node-version: 22
       - run: node --check app.js
+      - run: node --check api/retrieve.js
+      - run: node --check api/health.js
       - run: node tests/smoke.mjs
+      - run: node tests/api-retrieve.test.mjs
