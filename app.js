@@ -409,6 +409,11 @@ function addSourceFilterControl() {
   header.appendChild(input);
 }
 
+function updateUploadLimits() {
+  const hint = $("#dropzone p");
+  if (hint) hint.textContent = "Text formats are read locally · 5MB prototype limit per file";
+}
+
 function openSearch() {
   if ($("#search-backdrop")) return;
   const backdrop = document.createElement("div");
@@ -685,23 +690,33 @@ function setupInteractions() {
     handleQuestion(button.dataset.question);
   });
   $("#file-input").addEventListener("change", async (event) => {
+    let accepted = 0;
     for (const file of event.target.files) {
+      if (file.size > 5 * 1024 * 1024) {
+        showToast(`${file.name} exceeds the 5MB prototype limit`);
+        continue;
+      }
       const readable = file.type.startsWith("text/") || /\.(txt|md|csv|json)$/i.test(file.name);
       const content = readable ? await file.text() : "";
       addSource(file.name, readable ? "TXT" : "PDF", content);
+      accepted += 1;
     }
-    showToast(`${event.target.files.length || 0} file${event.target.files.length === 1 ? "" : "s"} queued`);
+    if (accepted) showToast(`${accepted} file${accepted === 1 ? "" : "s"} queued`);
     event.target.value = "";
   });
   $("#dropzone").addEventListener("dragover", (event) => event.preventDefault());
   $("#dropzone").addEventListener("drop", async (event) => {
     event.preventDefault();
     for (const file of event.dataTransfer.files) {
+      if (file.size > 5 * 1024 * 1024) {
+        showToast(`${file.name} exceeds the 5MB prototype limit`);
+        continue;
+      }
       const readable = file.type.startsWith("text/") || /\.(txt|md|csv|json)$/i.test(file.name);
       const content = readable ? await file.text() : "";
       addSource(file.name, readable ? "TXT" : "PDF", content);
     }
-    showToast("Files queued for processing");
+    showToast("Accepted files queued for processing");
   });
   $("#source-list").addEventListener("click", (event) => {
     const button = event.target.closest("[data-source-id]");
@@ -726,6 +741,7 @@ function initialize() {
   addChatClearControl();
   addChatProfileControl();
   addSourceFilterControl();
+  updateUploadLimits();
   addAccessibilityEnhancements();
   setupInteractions();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
