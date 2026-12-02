@@ -377,6 +377,7 @@ select:focus-visible {
 .composer-input:focus-within, .search-input-wrap:focus-within { border-color: var(--lime); }
 .composer-input input::placeholder { color: var(--dim); }
 .send-button { width: 32px; height: 32px; border: 0; border-radius: 8px; color: var(--bg); background: var(--lime); font-size: 17px; font-weight: 800; }
+.send-button:disabled { cursor: wait; opacity: .62; }
 .chat-composer small { display: block; color: var(--dim); font-size: 9px; margin-top: 9px; }
 .trace-panel { padding: 21px; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(13, 27, 45, .74); }
 .trace-heading { display: flex; justify-content: space-between; align-items: flex-start; }

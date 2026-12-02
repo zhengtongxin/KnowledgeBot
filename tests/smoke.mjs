@@ -53,6 +53,7 @@ assert.ok(app.includes("Switch workspace: Acme Research"), "Missing workspace sw
 assert.ok(app.includes('architectureMap.setAttribute("role", "region")'), "Missing architecture map keyboard access");
 assert.ok(app.includes("function setDocumentTab"), "Missing deep-linked documentation tabs");
 assert.ok(app.includes("function syncSourceFilter"), "Missing URL-synced source filtering");
+assert.ok(app.includes('submitButton.disabled = true'), "Missing submit loading state");
 assert.ok(app.includes("data-export-workspace"), "Missing workspace export");
 assert.ok(app.includes("data-import-workspace"), "Missing workspace import");
 

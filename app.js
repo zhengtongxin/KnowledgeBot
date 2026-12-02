@@ -403,6 +403,14 @@ async function handleQuestion(question) {
   const clean = question.trim();
   if (!clean) return;
   const queryId = ++state.querySequence;
+  const submitButton = $(".send-button");
+  const chatForm = $("#chat-form");
+  if (submitButton) {
+    submitButton.disabled = true;
+    submitButton.textContent = "…";
+    submitButton.setAttribute("aria-label", "Retrieving answer");
+  }
+  chatForm.dataset.busy = "true";
   renderMessage("user", clean);
   const loading = document.createElement("div");
   loading.className = "message bot-message";
@@ -449,6 +457,12 @@ async function handleQuestion(question) {
     if (queryId === state.querySequence) {
       updateTrace(answer);
       showToast(answer.abstained ? "Trace saved · insufficient evidence" : "Trace saved · answer grounded");
+      if (submitButton) {
+        submitButton.disabled = false;
+        submitButton.textContent = "↑";
+        submitButton.setAttribute("aria-label", "Send question");
+      }
+      chatForm.dataset.busy = "false";
     }
   }, 160);
 }
@@ -790,6 +804,7 @@ function setupInteractions() {
   });
   $("#chat-form").addEventListener("submit", (event) => {
     event.preventDefault();
+    if (event.currentTarget.dataset.busy === "true") return;
     const input = $("#chat-input");
     handleQuestion(input.value);
     input.value = "";
