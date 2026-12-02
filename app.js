@@ -35,12 +35,23 @@ const state = {
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
-function showToast(message) {
+function showToast(message, actionLabel = "", onAction = null) {
   const toast = $("#toast");
   $("#toast-message").textContent = message;
+  toast.querySelector(".toast-action")?.remove();
+  if (actionLabel && onAction) {
+    const action = document.createElement("button");
+    action.className = "toast-action";
+    action.textContent = actionLabel;
+    action.addEventListener("click", () => {
+      onAction();
+      toast.classList.add("hidden");
+    });
+    toast.appendChild(action);
+  }
   toast.classList.remove("hidden");
   clearTimeout(state.toastTimer);
-  state.toastTimer = setTimeout(() => toast.classList.add("hidden"), 2800);
+  state.toastTimer = setTimeout(() => toast.classList.add("hidden"), actionLabel ? 5200 : 2800);
 }
 
 function saveState() {
@@ -95,6 +106,53 @@ function navigate(route, updateHistory = true) {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
+function upgradeRouteLinks() {
+  $$("button[data-route]").forEach((button) => {
+    const link = document.createElement("a");
+    link.className = button.className;
+    link.dataset.route = button.dataset.route;
+    link.href = `#${button.dataset.route}`;
+    link.innerHTML = button.innerHTML;
+    button.replaceWith(link);
+  });
+}
+
+function enhanceStaticAccessibility() {
+  $$(".icon-button[title], .modal-close").forEach((button) => {
+    if (!button.getAttribute("aria-label")) button.setAttribute("aria-label", button.title || button.textContent.trim());
+  });
+  $$(".nav-item > span:first-child, .source-icon, .step-icon, .spark, .brand-mark, .workspace-avatar, .profile-avatar, .bot-avatar, .upload-icon, .connect-icon, .message-avatar").forEach((icon) => {
+    icon.setAttribute("aria-hidden", "true");
+  });
+  $(".brand")?.setAttribute("translate", "no");
+  const workspaceSwitcher = $(".workspace-switcher");
+  if (workspaceSwitcher) workspaceSwitcher.setAttribute("aria-label", "Switch workspace: Acme Research");
+}
+
+function updateFormMetadata() {
+  const fields = new Map([
+    ["#global-search", { name: "searchQuery", placeholder: "Search pages and actions…", autocomplete: "off" }],
+    ["#modal-input", { name: "workspaceName", autocomplete: "off" }],
+    ["#chat-input", { name: "question", placeholder: "Ask Acme Assistant anything…", autocomplete: "off" }],
+    ["#setting-topk", { name: "candidateDepth", autocomplete: "off" }],
+    ["#setting-rerank", { name: "rerankEvidence", autocomplete: "off" }],
+    ["#setting-abstain", { name: "abstainOnWeakEvidence", autocomplete: "off" }],
+    ["#setting-server-retrieval", { name: "serverRetrieval", autocomplete: "off" }],
+    ["#workspace-import", { name: "workspaceBackup", autocomplete: "off" }]
+  ]);
+  fields.forEach((attributes, selector) => {
+    const field = $(selector);
+    if (!field) return;
+    Object.entries(attributes).forEach(([key, value]) => field.setAttribute(key, value));
+  });
+}
+
+function updateDates() {
+  const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" }).format(new Date());
+  const label = $(".eval-banner .eyebrow");
+  if (label) label.textContent = `Latest run · ${date}`;
+}
+
 function openModal(type = "knowledge") {
   const backdrop = $("#modal-backdrop");
   const isBot = type === "bot";
@@ -109,6 +167,21 @@ function openModal(type = "knowledge") {
 
 function closeModal() {
   $("#modal-backdrop").classList.add("hidden");
+}
+
+function confirmDestructive(title, copy, confirmLabel, onConfirm) {
+  const backdrop = document.createElement("div");
+  backdrop.className = "confirm-backdrop";
+  backdrop.innerHTML = `<div class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title"><div class="eyebrow">Confirm action</div><h2 id="confirm-title">${title}</h2><p>${copy}</p><div class="confirm-actions"><button class="secondary-button" data-cancel>Cancel</button><button class="danger-button" data-confirm>${confirmLabel}</button></div></div>`;
+  document.body.appendChild(backdrop);
+  $("[data-cancel]", backdrop).focus();
+  backdrop.addEventListener("click", (event) => {
+    if (event.target === backdrop || event.target.closest("[data-cancel]")) backdrop.remove();
+    if (event.target.closest("[data-confirm]")) {
+      backdrop.remove();
+      onConfirm();
+    }
+  });
 }
 
 function addSource(name, type = "PDF", content = "") {
@@ -421,6 +494,8 @@ function openSearch() {
   backdrop.id = "search-backdrop";
   backdrop.innerHTML = `<div class="search-dialog"><div class="search-input-wrap"><span>⌕</span><input id="global-search" placeholder="Search pages and actions..." autocomplete="off" /><kbd>ESC</kbd></div><div class="search-results"><button data-search-route="overview">Overview <small>Workspace health and activity</small></button><button data-search-route="knowledge">Knowledge <small>Upload and connect sources</small></button><button data-search-route="chat">Ask the assistant <small>Open grounded chat preview</small></button><button data-search-route="evaluations">Evaluations <small>Measure retrieval and answers</small></button><button data-search-route="traces">Traces <small>Inspect evidence and latency</small></button><button data-search-route="docs">Architecture & docs <small>Read the product spec</small></button></div><div class="search-foot"><span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>↵</kbd> open</span></div></div>`;
   document.body.appendChild(backdrop);
+  updateFormMetadata();
+  enhanceStaticAccessibility();
   const results = $(".search-results", backdrop);
   state.sources.slice(0, 6).forEach((source) => {
     const button = document.createElement("button");
@@ -485,6 +560,8 @@ function openSettings() {
   backdrop.id = "settings-backdrop";
   backdrop.innerHTML = `<div class="modal settings-modal"><button class="modal-close" data-close-settings>×</button><div class="eyebrow">Retrieval controls</div><h2>Shape the answer path.</h2><p>These controls map directly to the production retrieval profile.</p><div class="settings-form"><label class="setting-row"><span>Candidate depth</span><select id="setting-topk"><option value="12">12 · fast</option><option value="24">24 · balanced</option><option value="48">48 · deep</option></select></label><label class="toggle-row"><span><b>Cross-encoder reranking</b><small>Reorder evidence before generation.</small></span><input id="setting-rerank" type="checkbox" /></label><label class="toggle-row"><span><b>Abstain on weak evidence</b><small>Prefer a clear boundary over a guess.</small></span><input id="setting-abstain" type="checkbox" /></label></div><button class="primary-button full" data-save-settings>Save retrieval settings →</button><button class="secondary-button full" data-export-workspace>Export local workspace</button><button class="secondary-button full" data-import-workspace>Import workspace</button><input id="workspace-import" type="file" accept="application/json" hidden /><button class="danger-button full" data-clear-local>Clear all local data</button></div>`;
   document.body.appendChild(backdrop);
+  updateFormMetadata();
+  enhanceStaticAccessibility();
   $("#setting-topk", backdrop).value = String(state.settings.topK);
   $("#setting-rerank", backdrop).checked = state.settings.rerank;
   $("#setting-abstain", backdrop).checked = state.settings.abstain;
@@ -494,6 +571,7 @@ function openSettings() {
   serverLabel.innerHTML = `<span><b>Server-side retrieval</b><small>Process query text and uploaded text ephemerally in the Vercel retrieval function.</small></span><input id="setting-server-retrieval" type="checkbox" />`;
   settingsForm.appendChild(serverLabel);
   $("#setting-server-retrieval", backdrop).checked = state.settings.serverRetrieval !== false;
+  updateFormMetadata();
   const importInput = $("#workspace-import", backdrop);
   backdrop.addEventListener("click", (event) => {
     if (event.target === backdrop || event.target.closest("[data-close-settings]")) backdrop.remove();
@@ -509,8 +587,15 @@ function openSettings() {
       showToast("Retrieval settings saved");
     }
     if (event.target.closest("[data-clear-local]")) {
-      localStorage.removeItem(STORAGE_KEY);
-      window.location.reload();
+      confirmDestructive(
+        "Clear all local data?",
+        "This permanently removes uploaded sources, chat history, and saved retrieval settings from this browser.",
+        "Clear Everything",
+        () => {
+          localStorage.removeItem(STORAGE_KEY);
+          window.location.reload();
+        }
+      );
     }
     if (event.target.closest("[data-export-workspace]")) {
       downloadFile("knowledgebot-workspace.json", JSON.stringify({
@@ -608,10 +693,19 @@ function addAccessibilityEnhancements() {
     pipeline.setAttribute("role", "region");
     pipeline.setAttribute("aria-label", "Knowledge processing pipeline");
   }
+  const architectureMap = $(".architecture-map");
+  if (architectureMap) {
+    architectureMap.tabIndex = 0;
+    architectureMap.setAttribute("role", "region");
+    architectureMap.setAttribute("aria-label", "KnowledgeBot architecture pipeline");
+  }
 }
 
 function setupInteractions() {
-  $$("[data-route]").forEach((element) => element.addEventListener("click", () => navigate(element.dataset.route)));
+  $$("[data-route]").forEach((element) => element.addEventListener("click", (event) => {
+    if (element.tagName === "A") event.preventDefault();
+    navigate(element.dataset.route);
+  }));
   $(".top-actions .icon-button[title='Search']").addEventListener("click", openSearch);
   $$("[data-action]").forEach((element) => element.addEventListener("click", () => {
     const action = element.dataset.action;
@@ -721,18 +815,25 @@ function setupInteractions() {
   $("#source-list").addEventListener("click", (event) => {
     const button = event.target.closest("[data-source-id]");
     if (!button) return;
-    const source = state.sources.find((item) => item.id === button.dataset.sourceId);
+    const sourceIndex = state.sources.findIndex((item) => item.id === button.dataset.sourceId);
+    const source = state.sources[sourceIndex];
     state.sources = state.sources.filter((item) => item.id !== button.dataset.sourceId);
     state.sourceCount = Math.max(0, state.sourceCount - 1);
     saveState();
     button.closest(".source-row")?.remove();
     $(".count-chip").textContent = state.sourceCount;
-    showToast(`${source?.name || "Source"} deleted locally`);
+    showToast(`${source?.name || "Source"} deleted locally`, "Undo", () => {
+      if (source) state.sources.splice(Math.max(0, sourceIndex), 0, source);
+      state.sourceCount += 1;
+      saveState();
+      window.location.reload();
+    });
   });
 }
 
 function initialize() {
   loadState();
+  upgradeRouteLinks();
   $("#prompt-code").textContent = implementationPrompt;
   setProfile(state.profile, false, false);
   renderSources();
@@ -743,6 +844,9 @@ function initialize() {
   addSourceFilterControl();
   updateUploadLimits();
   addAccessibilityEnhancements();
+  enhanceStaticAccessibility();
+  updateFormMetadata();
+  updateDates();
   setupInteractions();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   const route = window.location.hash.replace("#", "");
