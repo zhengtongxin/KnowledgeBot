@@ -378,6 +378,23 @@ function addChatProfileControl() {
   select.addEventListener("change", () => setProfile(select.value));
 }
 
+function addSourceFilterControl() {
+  const header = $(".source-panel .panel-header");
+  if (!header) return;
+  const input = document.createElement("input");
+  input.className = "source-filter";
+  input.type = "search";
+  input.placeholder = "Filter sources";
+  input.setAttribute("aria-label", "Filter sources");
+  input.addEventListener("input", () => {
+    const query = input.value.toLowerCase();
+    $$("#source-list .source-row").forEach((row) => {
+      row.hidden = !row.textContent.toLowerCase().includes(query);
+    });
+  });
+  header.appendChild(input);
+}
+
 function openSearch() {
   if ($("#search-backdrop")) return;
   const backdrop = document.createElement("div");
@@ -691,6 +708,7 @@ function initialize() {
   renderMessages();
   addChatClearControl();
   addChatProfileControl();
+  addSourceFilterControl();
   addAccessibilityEnhancements();
   setupInteractions();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});

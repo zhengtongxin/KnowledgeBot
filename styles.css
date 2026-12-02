@@ -287,6 +287,17 @@ select:focus-visible {
 .connect-icon.ticket { color: var(--lime); background: rgba(200, 243, 107, .1); }
 .connect-icon.audio { color: var(--green); background: rgba(110, 231, 183, .1); }
 .count-chip { padding: 3px 6px; border-radius: 6px; color: var(--lime); background: rgba(200, 243, 107, .12); font-size: 10px; vertical-align: middle; }
+.source-filter {
+  width: 120px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  outline: 0;
+  color: var(--text);
+  background: rgba(4, 14, 25, .35);
+  font-size: 10px;
+}
+.source-filter:focus { border-color: var(--lime); }
 .source-list { margin-top: 11px; }
 .source-row > div:nth-child(2) { flex: 1; }
 .source-delete {
