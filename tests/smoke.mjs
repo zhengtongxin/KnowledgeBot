@@ -41,6 +41,7 @@ assert.ok(app.includes("addChatProfileControl"), "Missing chat retrieval profile
 assert.ok(app.includes('ranking: "local-tf-idf+concept+entity"'), "Missing local retrieval trace");
 assert.ok(!app.includes('answer.sources = "6 sources"'), "Fallback trace must not fabricate source counts");
 assert.ok(app.includes("const latency = Number.isFinite(answer.latencyMs)"), "Missing real latency trace rendering");
+assert.ok(app.includes('? ` · vector ${vectorTrace.model || "enabled"}`'), "Missing visible vector trace status");
 assert.ok(app.includes("async function requestServerAnswer"), "Missing retrieval timeout handler");
 assert.ok(app.includes("queryId === state.querySequence"), "Missing concurrent query trace guard");
 assert.ok(app.includes("data-copy-message"), "Missing answer copy control");

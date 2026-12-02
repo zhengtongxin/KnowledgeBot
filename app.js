@@ -1162,9 +1162,17 @@ function updateTrace(answer) {
   const retainedEvidence = retrievalTrace.retainedEvidence;
   if (timelineDetails[1]) timelineDetails[1].textContent = `${candidateDepth} candidates → ${retainedEvidence ?? answer.chunks}`;
   if (timelineDetails[2]) {
+    const vectorTrace = retrievalTrace.vector || {};
+    const vectorStatus = vectorTrace.used
+      ? ` · vector ${vectorTrace.model || "enabled"}`
+      : vectorTrace.error
+        ? " · vector unavailable"
+        : vectorTrace.configured
+          ? " · vector cache warming"
+          : " · lexical only";
     timelineDetails[2].textContent = retainedEvidence === undefined
-      ? (state.settings.rerank ? "Reranked evidence · freshness weighted" : "Ranked without cross-encoder reranking")
-      : `${retainedEvidence} evidence items · top score ${retrievalTrace.topScore || 0}`;
+      ? `${state.settings.rerank ? "Reranked evidence · freshness weighted" : "Ranked without cross-encoder reranking"}${vectorStatus}`
+      : `${retainedEvidence} evidence items · top score ${retrievalTrace.topScore || 0}${vectorStatus}`;
   }
   if (timelineDetails[3]) {
     timelineDetails[3].textContent = retrievalTrace.checkpoints?.length
