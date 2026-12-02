@@ -26,6 +26,7 @@ for (const feature of ["function openSearch", "function openSettings", "function
 }
 assert.ok(app.includes("data-source-id"), "Missing source deletion control");
 assert.ok(app.includes("data-clear-local"), "Missing local data reset control");
+assert.ok(app.includes('action === "clear-chat"'), "Missing chat reset control");
 
 assert.ok(css.includes("@media (max-width: 780px)"), "Missing mobile layout rules");
 assert.ok(html.includes("aria-label=\"Primary navigation\""), "Missing navigation accessibility label");

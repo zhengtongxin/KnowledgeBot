@@ -398,6 +398,14 @@ function exportTraces() {
   showToast("Trace export downloaded");
 }
 
+function addChatClearControl() {
+  const button = document.createElement("button");
+  button.className = "secondary-button compact";
+  button.dataset.action = "clear-chat";
+  button.textContent = "Clear chat";
+  $(".chat-header-actions")?.prepend(button);
+}
+
 function setupInteractions() {
   $$("[data-route]").forEach((element) => element.addEventListener("click", () => navigate(element.dataset.route)));
   $(".top-actions .icon-button[title='Search']").addEventListener("click", openSearch);
@@ -412,6 +420,11 @@ function setupInteractions() {
     if (action === "export-traces") exportTraces();
     if (action === "close-modal") closeModal();
     if (action === "run-evaluation") showToast("Evaluation run queued · 128 questions");
+    if (action === "clear-chat") {
+      state.messages = [];
+      saveState();
+      window.location.reload();
+    }
     if (action === "copy-prompt") {
       navigator.clipboard?.writeText(implementationPrompt);
       showToast("Implementation prompt copied");
@@ -501,6 +514,7 @@ function initialize() {
   setProfile(state.profile, false, false);
   renderSources();
   renderMessages();
+  addChatClearControl();
   setupInteractions();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   const route = window.location.hash.replace("#", "");
