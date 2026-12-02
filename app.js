@@ -1142,6 +1142,30 @@ function renderMessages() {
   state.messages.forEach((message) => renderMessage(message.role, message.text, message.meta));
 }
 
+function renderTraceEvidence(answer) {
+  const evidenceSection = $$(".trace-section").at(-1);
+  if (!evidenceSection) return;
+  $$(".evidence-item", evidenceSection).forEach((item) => item.remove());
+  const action = $("button[data-route='traces']", evidenceSection);
+  const evidence = Array.isArray(answer.evidence) ? answer.evidence.slice(0, 4) : [];
+  if (!evidence.length) {
+    const empty = document.createElement("div");
+    empty.className = "evidence-item";
+    empty.innerHTML = "<div><b>No retained evidence</b><small>The answer path abstained before using source passages.</small></div>";
+    evidenceSection.insertBefore(empty, action || null);
+    return;
+  }
+  evidence.forEach((item) => {
+    const source = state.sources.find((candidate) => candidate.name === item.sourceName);
+    const type = String(source?.type || "TXT").slice(0, 4).toLowerCase();
+    const excerpt = String(item.sentence || "").replace(/\s+/g, " ").trim().slice(0, 110);
+    const row = document.createElement("div");
+    row.className = "evidence-item";
+    row.innerHTML = `<div class="source-icon ${escapeHtml(type)}">${escapeHtml(type.toUpperCase())}</div><div><b>${escapeHtml(item.sourceName)}</b><small>${escapeHtml(excerpt)}${item.sentence?.length > 110 ? "…" : ""}</small></div>`;
+    evidenceSection.insertBefore(row, action || null);
+  });
+}
+
 function updateTrace(answer) {
   $("#trace-confidence").textContent = answer.confidence;
   $(".confidence-bar span").style.width = answer.confidence;
@@ -1185,10 +1209,7 @@ function updateTrace(answer) {
   const badge = $(".trace-heading .badge");
   badge.textContent = answer.abstained ? "Abstained" : "Grounded";
   badge.className = answer.abstained ? "badge warning" : "badge success";
-  if (answer.evidenceSource) {
-    const evidenceName = $(".evidence-item b");
-    if (evidenceName) evidenceName.textContent = answer.evidenceSource;
-  }
+  renderTraceEvidence(answer);
 }
 
 async function requestServerAnswer(question, traceId, timeoutMs = 8000, sources = state.sources, messages = state.messages) {
