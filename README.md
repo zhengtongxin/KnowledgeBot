@@ -53,4 +53,5 @@ Run the local smoke suite with:
 ```bash
 node --check app.js
 node tests/smoke.mjs
+node tests/retrieval-eval.mjs
 ```

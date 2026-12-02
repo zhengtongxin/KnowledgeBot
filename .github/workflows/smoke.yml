@@ -17,3 +17,4 @@ jobs:
       - run: node --check api/health.js
       - run: node tests/smoke.mjs
       - run: node tests/api-retrieve.test.mjs
+      - run: node tests/retrieval-eval.mjs
