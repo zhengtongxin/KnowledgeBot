@@ -1,0 +1,18 @@
+{
+  "name": "KnowledgeBot Studio",
+  "short_name": "KnowledgeBot",
+  "description": "Turn growing business knowledge into grounded, answer-only chatbots.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#07111f",
+  "theme_color": "#07111f",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

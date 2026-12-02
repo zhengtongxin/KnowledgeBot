@@ -13,6 +13,7 @@ Live site: https://knowledgebot-studio.vercel.app
 - Recall, Balanced, and Precision retrieval profiles
 - Grounded chat preview with an internal response trace
 - Retrieval settings, command palette, evaluation exports, and trace exports
+- Installable PWA shell with an offline cache
 - Embedded architecture, PRD, developer prompt, evaluation, and privacy documentation
 
 ## Local preview

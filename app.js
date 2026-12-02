@@ -502,6 +502,7 @@ function initialize() {
   renderSources();
   renderMessages();
   setupInteractions();
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   const route = window.location.hash.replace("#", "");
   if (routeTitles[route]) navigate(route);
 }

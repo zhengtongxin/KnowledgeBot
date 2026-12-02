@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 
-const [html, css, app] = await Promise.all([
+const [html, css, app, manifest, serviceWorker] = await Promise.all([
   readFile(new URL("../index.html", import.meta.url), "utf8"),
   readFile(new URL("../styles.css", import.meta.url), "utf8"),
-  readFile(new URL("../app.js", import.meta.url), "utf8")
+  readFile(new URL("../app.js", import.meta.url), "utf8"),
+  readFile(new URL("../manifest.json", import.meta.url), "utf8"),
+  readFile(new URL("../sw.js", import.meta.url), "utf8")
 ]);
 
 new vm.Script(app, { filename: "app.js" });
@@ -29,5 +31,8 @@ assert.ok(css.includes("@media (max-width: 780px)"), "Missing mobile layout rule
 assert.ok(html.includes("aria-label=\"Primary navigation\""), "Missing navigation accessibility label");
 assert.ok(!html.includes("TODO"), "Unresolved TODO found");
 assert.ok(!app.includes("console.log"), "Debug logging found");
+assert.ok(html.includes('rel="manifest"'), "Missing PWA manifest");
+assert.ok(JSON.parse(manifest).display === "standalone", "Manifest is not installable");
+assert.ok(serviceWorker.includes("CACHE_NAME"), "Missing offline cache");
 
 console.log(`Smoke checks passed: ${requiredRoutes.length} routes, 5 interactive systems, responsive layout.`);
