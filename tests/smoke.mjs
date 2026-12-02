@@ -117,5 +117,6 @@ assert.ok(app.includes("function switchBotConversation"), "Missing per-bot memor
 assert.ok(app.includes("function openSourceContextEditor"), "Missing provenance metadata editor");
 assert.ok(app.includes("const escapeHtml"), "Missing user content escaping");
 assert.ok(app.includes("goldenCases"), "Missing golden evaluation feedback loop");
+assert.ok(app.includes("messagesByBot: { ...state.messagesByBot"), "Missing memory-aware workspace backup");
 
 console.log(`Smoke checks passed: ${requiredRoutes.length} routes, 5 interactive systems, responsive layout.`);

@@ -181,6 +181,14 @@ function saveState() {
   }
 }
 
+function normalizeMessages(messages) {
+  return Array.isArray(messages) ? messages.slice(0, 500).map((message) => ({
+    role: message?.role === "user" ? "user" : "bot",
+    text: String(message?.text || "").slice(0, 20000),
+    meta: String(message?.meta || "restored").slice(0, 80)
+  })).filter((message) => message.text) : [];
+}
+
 function normalizeWorkspaceBackup(imported) {
   const sources = imported.sources.map((source, index) => ({
     id: String(source?.id || `import-${Date.now().toString(36)}-${index}`),
@@ -197,11 +205,12 @@ function normalizeWorkspaceBackup(imported) {
       reviewDate: String(source?.context?.reviewDate || "").slice(0, 32)
     }
   }));
-  const messages = imported.messages.map((message) => ({
-    role: message?.role === "user" ? "user" : "bot",
-    text: String(message?.text || "").slice(0, 20000),
-    meta: String(message?.meta || "restored").slice(0, 80)
-  })).filter((message) => message.text);
+  const messages = normalizeMessages(imported.messages);
+  const messagesByBot = Object.entries(imported.messagesByBot || {}).slice(0, 50).reduce((result, [botId, botMessages]) => {
+    const normalizedMessages = normalizeMessages(botMessages);
+    if (normalizedMessages.length) result[String(botId).slice(0, 120)] = normalizedMessages;
+    return result;
+  }, {});
   const bots = Array.isArray(imported.bots) ? imported.bots.slice(0, 50).map((bot, index) => ({
     id: String(bot?.id || `bot-${Date.now().toString(36)}-${index}`),
     name: String(bot?.name || "Imported Assistant").slice(0, 80),
@@ -233,6 +242,7 @@ function normalizeWorkspaceBackup(imported) {
     profile: profileData[imported.profile] ? imported.profile : "balanced",
     sources,
     messages,
+    messagesByBot,
     bots,
     reviews,
     goldenCases,
@@ -1181,6 +1191,11 @@ function openSettings() {
         profile: state.profile,
         sources: state.sources,
         messages: state.messages,
+        messagesByBot: { ...state.messagesByBot, [state.activeBotId]: state.messages },
+        bots: state.bots,
+        activeBotId: state.activeBotId,
+        reviews: state.reviews,
+        goldenCases: state.goldenCases,
         sourceCount: state.sourceCount,
         settings: state.settings
       }, null, 2), "application/json");
@@ -1203,6 +1218,7 @@ function openSettings() {
       state.profile = normalized.profile;
       state.sources = normalized.sources;
       state.messages = normalized.messages;
+      state.messagesByBot = normalized.messagesByBot;
       state.bots = normalized.bots;
       state.activeBotId = normalized.activeBotId;
       state.reviews = normalized.reviews;
