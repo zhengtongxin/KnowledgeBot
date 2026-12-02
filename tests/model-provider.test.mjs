@@ -22,9 +22,17 @@ globalThis.fetch = async (url, options) => {
   return new Response(JSON.stringify({ data: [{ embedding: [0.1, 0.2, 0.3] }] }), { status: 200 });
 };
 
-const generated = await generateWithGptOss({ question: "Who is Tongxin?", evidence: [{ sourceName: "profile", sentence: "Tongxin works on AI." }] });
+const generated = await generateWithGptOss({
+  question: "What did he build?",
+  evidence: [{ sourceName: "profile", sentence: "Tongxin built Avibe." }],
+  messages: [
+    { role: "user", text: "Who is Tongxin?" },
+    { role: "bot", text: "Tongxin is an AI automation engineer." }
+  ]
+});
 assert.equal(generated.text, "GPT-OSS ready");
 assert.equal(lastRequest.body.model, "openai/gpt-oss-20b");
+assert.deepEqual(lastRequest.body.messages.slice(1, 3).map((message) => message.role), ["user", "assistant"]);
 
 const embedding = await embedWithOpenSource("Tongxin works on AI.");
 assert.deepEqual(embedding, [0.1, 0.2, 0.3]);
@@ -33,6 +41,16 @@ assert.equal(lastRequest.body.model, "bge-m3");
 const batch = await embedBatchWithOpenSource(["Tongxin works on AI.", "A second source"]);
 assert.deepEqual(batch, [[0.1, 0.2, 0.3], [0.1, 0.2, 0.3]]);
 assert.deepEqual(lastRequest.body.input, ["A second source"], "Embedding cache must avoid re-embedding unchanged text");
+
+let embeddingAttempts = 0;
+globalThis.fetch = async () => {
+  embeddingAttempts += 1;
+  if (embeddingAttempts === 1) return new Response("", { status: 429, headers: { "retry-after": "0" } });
+  return new Response(JSON.stringify({ data: [{ embedding: [0.4, 0.5, 0.6] }] }), { status: 200 });
+};
+const retried = await embedBatchWithOpenSource(["Retry after rate limiting"]);
+assert.deepEqual(retried, [[0.4, 0.5, 0.6]]);
+assert.equal(embeddingAttempts, 2, "Rate-limited embeddings must retry");
 
 globalThis.fetch = originalFetch;
 Object.assign(process.env, originalEnv);

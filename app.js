@@ -45,6 +45,9 @@ const state = {
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>\"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[character]));
+const renderRichText = (value) => escapeHtml(value)
+  .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+  .replace(/(^|[\s(])\*([^*\n]+)\*/g, "$1<em>$2</em>");
 
 function normalizeBrandCopy() {
   const replacements = [
@@ -1123,7 +1126,7 @@ function renderMessage(role, text, meta = "") {
   const messages = $("#chat-messages");
   const message = document.createElement("div");
   message.className = `message ${role === "user" ? "user-message" : "bot-message"}`;
-  message.innerHTML = `<div class="message-avatar">${role === "user" ? "T" : "✦"}</div><div class="message-content"><div class="message-name">${role === "user" ? "You" : escapeHtml(activeBotName())} <small>${meta || "just now"}</small></div><p>${escapeHtml(text)}</p></div>`;
+  message.innerHTML = `<div class="message-avatar">${role === "user" ? "T" : "✦"}</div><div class="message-content"><div class="message-name">${role === "user" ? "You" : escapeHtml(activeBotName())} <small>${meta || "just now"}</small></div><p>${role === "bot" ? renderRichText(text) : escapeHtml(text)}</p></div>`;
   if (role === "bot") {
     const copy = document.createElement("button");
     copy.className = "text-button copy-answer";
@@ -1188,7 +1191,7 @@ function updateTrace(answer) {
   }
 }
 
-async function requestServerAnswer(question, traceId, timeoutMs = 8000, sources = state.sources) {
+async function requestServerAnswer(question, traceId, timeoutMs = 8000, sources = state.sources, messages = state.messages) {
   const controller = new AbortController();
   const timeout = new Promise((_, reject) => {
     const timer = setTimeout(() => {
@@ -1203,6 +1206,7 @@ async function requestServerAnswer(question, traceId, timeoutMs = 8000, sources 
     signal: controller.signal,
     body: JSON.stringify({
       question,
+      messages: messages.slice(-8),
       sources: sources.filter((source) => source.content).slice(0, 25),
       profile: state.profile,
       topK: state.settings.topK,
@@ -1243,14 +1247,16 @@ async function handleQuestion(question) {
   const scopedSources = Array.isArray(activeBot?.sourceIds)
     ? state.sources.filter((source) => activeBot.sourceIds.includes(source.id))
     : state.sources;
-  let answer = answerFor(clean, scopedSources);
+  const conversationQuestions = state.messages.filter((message) => message.role === "user").slice(-2).map((message) => message.text);
+  const localRetrievalQuestion = [...conversationQuestions, clean].join("\n");
+  let answer = answerFor(localRetrievalQuestion, scopedSources);
   answer.traceId = traceId;
   const searchableSources = scopedSources.filter((source) => source.content).slice(0, 25);
   if (state.settings.serverRetrieval !== false && searchableSources.length) {
     try {
-      answer = await requestServerAnswer(clean, traceId, 8000, scopedSources);
+      answer = await requestServerAnswer(clean, traceId, 8000, scopedSources, state.messages);
     } catch {
-      answer = answerFor(clean, scopedSources);
+      answer = answerFor(localRetrievalQuestion, scopedSources);
       answer.traceId = traceId;
       answer.retrievalMode = "local fallback";
     }

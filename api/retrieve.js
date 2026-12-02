@@ -24,10 +24,15 @@ const CONCEPT_VARIANTS = {
   role: ["position", "job", "title"],
   company: ["employer", "organization"],
   degree: ["education", "university", "bachelor", "economics"],
+  study: ["education", "university", "bachelor", "degree", "school"],
+  technology: ["technologies", "tool", "tools", "platform", "stack"],
+  use: ["used", "using", "utilized", "applied"],
   build: ["built", "founded", "created", "developed"],
   work: ["working", "job", "role", "position"],
   experience: ["career", "work"],
-  skill: ["capability", "programming", "scripting"]
+  skill: ["capability", "programming", "scripting"],
+  summarize: ["summary", "overview", "career", "experience"],
+  achieve: ["achieved", "outcome", "result", "impact"]
 };
 const CONCEPT_LOOKUP = Object.entries(CONCEPT_VARIANTS).reduce((lookup, [canonical, variants]) => {
   if (!lookup[canonical]) lookup[canonical] = canonical;
@@ -37,6 +42,21 @@ const CONCEPT_LOOKUP = Object.entries(CONCEPT_VARIANTS).reduce((lookup, [canonic
   });
   return lookup;
 }, {});
+const ENTITY_VARIANTS = {
+  ocbc: ["ocbc"],
+  xiaomi: ["xiaomi"],
+  avibe: ["avibe"],
+  nucon: ["nucon"],
+  nus: ["nus", "national university of singapore"],
+  unilever: ["unilever"],
+  yonsei: ["yonsei"],
+  raffles: ["raffles"],
+  jd: ["jd.com", "jd"],
+  oral: ["oral"],
+  maxillofacial: ["maxillofacial"],
+  practice: ["practice"],
+  cypress: ["cypress"]
+};
 
 function canonicalConcept(term) {
   return CONCEPT_LOOKUP[term] || term;
@@ -143,13 +163,17 @@ function cosineSimilarity(left, right) {
 }
 
 function entityBonus(questionTerms, sentence) {
-  const entities = ["ocbc", "xiaomi", "avibe", "nucon", "nus", "unilever", "yonsei", "raffles", "jd", "oral", "maxillofacial", "practice", "cypress"];
-  return entities.reduce((bonus, entity) => bonus + (questionTerms.includes(entity) && sentence.toLowerCase().includes(entity) ? 1.5 : 0), 0);
+  return Object.keys(ENTITY_VARIANTS).reduce((bonus, entity) => bonus + (questionTerms.includes(entity) && matchesEntity(entity, sentence) ? 1.5 : 0), 0);
 }
 
 function requestedEntities(questionTerms) {
-  return ["ocbc", "xiaomi", "avibe", "nucon", "nus", "unilever", "yonsei", "raffles", "jd", "oral", "maxillofacial", "practice", "cypress"]
+  return Object.keys(ENTITY_VARIANTS)
     .filter((entity) => questionTerms.includes(entity));
+}
+
+function matchesEntity(entity, value) {
+  const normalized = String(value || "").toLowerCase();
+  return (ENTITY_VARIANTS[entity] || [entity]).some((variant) => normalized.includes(variant));
 }
 
 function sentencesFor(content) {
@@ -157,7 +181,48 @@ function sentencesFor(content) {
     .split(/\n+/)
     .flatMap((line) => line.replace(/^\s*[-•]\s*/, "").split(/(?<=[.!?])\s+/))
     .map((sentence) => sentence.trim())
-    .filter(Boolean);
+    .filter((sentence) => Boolean(sentence) && !/^(earlier experience|experience|education|certifications|skills|identity|summary|projects|activities|tongxin.*profile summary|treat this profile)\b/i.test(sentence));
+}
+
+function selectAnswerEvidence(pool, { synthesis, report, entities }) {
+  if (!synthesis) return pool.slice(0, 1);
+  const scoped = entities.length
+    ? pool.filter((item) => entities.some((entity) => matchesEntity(entity, item.sentence) || matchesEntity(entity, item.sourceName)))
+    : pool;
+  if (report) {
+    const selected = [];
+    for (const entity of ["xiaomi", "ocbc", "nucon", "jd", "unilever", "raffles", "yonsei", "cypress", "oral", "practice"]) {
+      const item = scoped.find((candidate) => matchesEntity(entity, candidate.sentence) && !selected.includes(candidate));
+      if (item) selected.push(item);
+      if (selected.length >= 5) break;
+    }
+    if (selected.length) {
+      const fillers = scoped.filter((item) => !selected.includes(item)).slice(0, 6 - selected.length);
+      return [...selected, ...fillers];
+    }
+  }
+  const groups = new Map();
+  scoped.forEach((item) => {
+    const group = groups.get(item.sourceName) || [];
+    group.push(item);
+    groups.set(item.sourceName, group);
+  });
+  const orderedGroups = [...groups.values()].sort((left, right) => right.length - left.length);
+  const limit = report ? 6 : 4;
+  const selected = [];
+  for (let round = 0; selected.length < limit; round += 1) {
+    let added = false;
+    for (const group of orderedGroups) {
+      const item = group[round];
+      if (item && !selected.includes(item)) {
+        selected.push(item);
+        added = true;
+        if (selected.length >= limit) break;
+      }
+    }
+    if (!added) break;
+  }
+  return selected.length ? selected : scoped.slice(0, limit);
 }
 
 function retrieveEvidence(question, sources, options = {}) {
@@ -200,27 +265,31 @@ function retrieveEvidence(question, sources, options = {}) {
       if (sourceName.toLowerCase().includes(normalizedQuestion)) rawScore += 1;
       rawScore += entityBonus(terms, sentence);
       const vectorScore = cosineSimilarity(options.queryEmbedding, source.embedding);
-      rawScore += vectorScore * 2.2;
-      rawScore *= provenanceWeight;
       const queryCoverage = matchedTermCount / Math.max(terms.length, 1);
-      const score = rawScore / Math.sqrt(Math.max(tokens.length, 8));
+      rawScore += vectorScore * 2.2 * (0.35 + queryCoverage * 0.65);
+      rawScore *= provenanceWeight;
+      const score = rawScore / Math.pow(Math.max(tokens.length, 8), 0.35);
       if (rawScore > 0) candidates.push({ sentence, sourceName, score, rawScore, provenanceWeight, queryCoverage, vectorScore });
     }
   }
 
   candidates.sort((left, right) => right.score - left.score);
-  const evidence = candidates.slice(0, topK).filter((item) => (
+  const thresholdEvidence = candidates.slice(0, topK).filter((item) => (
     item.rawScore >= threshold || (item.queryCoverage >= 0.5 && item.rawScore >= threshold * 0.75)
   ));
+  const vectorFallback = candidates.filter((item) => item.vectorScore >= 0.72).slice(0, 3);
+  const evidence = thresholdEvidence.length ? thresholdEvidence : vectorFallback;
   const best = evidence[0] || null;
   const weak = !best;
   const wantsReport = /\b(summar(y|ize)|report|overview|compare|analysis)\b/i.test(question);
-  const wantsSynthesis = wantsReport || /\b(who is|tell me about|background|experience|career|current|now|today|job|working|role|position|what did .* (build|do|achieve)|what .* (build|achieve)|what roles|what technologies|how did)\b/i.test(question);
+  const wantsSynthesis = wantsReport || /\b(who is|tell me about|background|experience|career|current|now|today|job|working|role|position|what did .* (build|do|achieve|study)|what .* (build|achieve|study)|what roles|what technologies|what tools|how did)\b/i.test(question);
   const entities = requestedEntities(terms);
-  const scopedEvidence = entities.length
-    ? evidence.filter((item) => entities.some((entity) => item.sentence.toLowerCase().includes(entity) || item.sourceName.toLowerCase().includes(entity)))
-    : evidence;
-  const answerEvidence = wantsSynthesis ? (scopedEvidence.length ? scopedEvidence : evidence).slice(0, 3) : [best].filter(Boolean);
+  const synthesisPool = candidates.slice(0, Math.max(topK, 12)).filter((item) => item.rawScore >= threshold * 0.5);
+  const answerEvidence = selectAnswerEvidence(wantsSynthesis ? synthesisPool : evidence, {
+    synthesis: wantsSynthesis,
+    report: wantsReport,
+    entities
+  });
   const answer = weak
     ? "I do not have enough high-confidence evidence to answer that reliably under the selected retrieval profile."
     : answerEvidence.length > 1
@@ -286,6 +355,17 @@ async function handler(request, response) {
   const policyMode = body.policy?.mode === "log-only" ? "log-only" : "enforce";
   const piiRedaction = body.policy?.piiRedaction !== false;
   let redactions = 0;
+  const sanitizedMessages = (Array.isArray(body.messages) ? body.messages.slice(-8) : []).map((message) => {
+    const rawText = String(message?.text || message?.content || "").slice(0, 4000);
+    const redacted = piiRedaction ? redactSensitive(rawText) : { value: rawText, redactions: 0 };
+    redactions += redacted.redactions;
+    return {
+      role: message?.role === "assistant" || message?.role === "bot" ? "assistant" : "user",
+      text: policyMode === "enforce" ? redacted.value : rawText
+    };
+  }).filter((message) => message.text);
+  const priorQuestions = sanitizedMessages.filter((message) => message.role === "user").slice(-2).map((message) => message.text);
+  const retrievalQuestion = [...priorQuestions, question].join("\n");
   const sanitizedSources = sources.map((source) => {
     const rawContent = typeof source.content === "string" ? source.content.slice(0, 200000) : "";
     const redacted = piiRedaction ? redactSensitive(rawContent) : { value: rawContent, redactions: 0 };
@@ -314,7 +394,7 @@ async function handler(request, response) {
   if (body.policy?.useVectors !== false && (embeddingConfigured || queryEmbedding)) {
     try {
       const missingSources = sanitizedSources.filter((source) => !Array.isArray(source.embedding));
-      const inputs = queryEmbedding ? missingSources.map((source) => source.content) : [question, ...missingSources.map((source) => source.content)];
+      const inputs = queryEmbedding ? missingSources.map((source) => source.content) : [retrievalQuestion, ...missingSources.map((source) => source.content)];
       const vectors = await embedBatchWithOpenSource(inputs, embeddingModel);
       if (vectors) {
         let vectorIndex = 0;
@@ -329,7 +409,7 @@ async function handler(request, response) {
       embeddingError = error.message || "Embedding unavailable";
     }
   }
-  const result = retrieveEvidence(question, retrievalSources, {
+  const result = retrieveEvidence(retrievalQuestion, retrievalSources, {
     ...body,
     queryEmbedding,
     embeddingModel
@@ -341,7 +421,8 @@ async function handler(request, response) {
       const generated = await generateWithGptOss({
         question,
         evidence: result.evidence || [],
-        trace: result.trace
+        trace: result.trace,
+        messages: sanitizedMessages
       });
       if (generated?.text) {
         result.answer = generated.text;
@@ -354,6 +435,10 @@ async function handler(request, response) {
     }
   }
   result.trace.policy = { mode: policyMode, piiRedaction, redactions };
+  result.trace.context = {
+    messages: sanitizedMessages.length,
+    priorQuestions: priorQuestions.length
+  };
   result.trace.provenance = {
     sources: sanitizedSources.map((source) => ({
       name: source.name,

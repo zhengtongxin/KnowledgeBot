@@ -138,4 +138,22 @@ const synthesized = retrieveEvidence("Tell me about Tongxin's experience at OCBC
 assert.match(synthesized.answer, /^Key findings:/);
 assert.ok(synthesized.answer.split("•").length >= 2);
 
+const contextualResponse = responseMock();
+await handler({
+  method: "POST",
+  body: {
+    question: "What day is that allowed?",
+    profile: "balanced",
+    sources,
+    messages: [
+      { role: "user", text: "Can employees work remotely on Friday?" },
+      { role: "bot", text: "Yes, employees may work remotely every Friday." }
+    ],
+    policy: { useGptOss: false }
+  }
+}, contextualResponse);
+assert.match(contextualResponse.body.answer, /remote.*Friday/i);
+assert.equal(contextualResponse.body.trace.context.messages, 2);
+assert.equal(contextualResponse.body.trace.context.priorQuestions, 1);
+
 console.log("API retrieval checks passed: grounded answer, Precision abstention, Recall coverage.");

@@ -381,7 +381,7 @@ select:focus-visible {
 .user-message .message-content { border-radius: 15px 4px 15px 15px; background: rgba(54, 92, 116, .5); }
 .message-name { color: var(--text); font-size: 11px; font-weight: 800; }
 .message-name small { color: var(--dim); font-size: 9px; font-weight: 400; margin-left: 5px; }
-.message-content p { margin: 9px 0 0; color: var(--muted); line-height: 1.65; }
+.message-content p { margin: 9px 0 0; color: var(--muted); line-height: 1.65; white-space: pre-wrap; }
 .message-content p, .activity-main b, .source-row b, .trace-row b, .prompt-preview p { overflow-wrap: anywhere; }
 .copy-answer { margin-top: 10px; color: var(--dim); font-size: 9px; }
 .copy-answer:hover { color: var(--lime); }

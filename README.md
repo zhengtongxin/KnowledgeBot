@@ -71,6 +71,11 @@ Run the local smoke suite with:
 
 ```bash
 node --check app.js
+node tests/model-provider.test.mjs
+node tests/embedding-retrieve.test.mjs
+node tests/local-retrieval.test.mjs
+node tests/api-retrieve.test.mjs
+node tests/profile-retrieval.test.mjs
 node tests/smoke.mjs
 node tests/retrieval-eval.mjs
 ```
