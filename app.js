@@ -1034,8 +1034,7 @@ function findTextEvidenceList(question, sources = state.sources) {
         return total + (variants.some((variant) => normalizedTokens.has(variant)) ? 1 : 0);
       }, 0)
         + entityTerms.reduce((bonus, entity) => bonus + (terms.includes(entity) && normalized.includes(entity) ? 1 : 0), 0);
-      const sourceMatchBonus = terms.some((term) => source.name?.toLowerCase().includes(term)) ? 1 : 0;
-      const score = totalScore + sourceMatchBonus;
+      const score = totalScore;
       if (score > 0) matches.push({ score, sentence, source });
     });
   });
@@ -1050,6 +1049,20 @@ function findTextEvidence(question, sources = state.sources) {
   return findTextEvidenceList(question, sources)[0] || null;
 }
 
+function dedupeLocalEvidence(items) {
+  const selected = [];
+  items.forEach((item) => {
+    const tokens = new Set(item.sentence.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(localStem));
+    const duplicate = selected.some((existing) => {
+      const existingTokens = new Set(existing.sentence.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(localStem));
+      const intersection = [...tokens].filter((token) => existingTokens.has(token)).length;
+      return intersection / Math.max(Math.min(tokens.size, existingTokens.size), 1) >= 0.78;
+    });
+    if (!duplicate) selected.push(item);
+  });
+  return selected;
+}
+
 function answerFor(question, sources = state.sources) {
   const normalized = question.toLowerCase();
   const matches = findTextEvidenceList(question, sources);
@@ -1061,7 +1074,9 @@ function answerFor(question, sources = state.sources) {
     const scopedMatches = requestedEntities.length
       ? matches.filter((item) => requestedEntities.some((entity) => item.sentence.toLowerCase().includes(entity) || item.source.name.toLowerCase().includes(entity)))
       : matches;
-    const answerEvidence = wantsSynthesis ? (scopedMatches.length ? scopedMatches : matches).slice(0, 3) : [evidence];
+    const answerEvidence = dedupeLocalEvidence(
+      wantsSynthesis ? (scopedMatches.length ? scopedMatches : matches).slice(0, 3) : [evidence]
+    );
     const answerText = answerEvidence.length > 1
       ? `Key findings: ${answerEvidence.map((item) => item.sentence.trim()).join(" • ")}`
       : `Based on the connected workspace: ${evidence.sentence.trim()}`;
@@ -1072,6 +1087,7 @@ function answerFor(question, sources = state.sources) {
       sources: `${uniqueSources.size} source${uniqueSources.size === 1 ? "" : "s"}`,
       chunks: `${answerEvidence.length} chunk${answerEvidence.length === 1 ? "" : "s"}`,
       evidenceSource: evidence.source.name,
+      evidence: answerEvidence.map((item) => ({ sentence: item.sentence, sourceName: item.source.name })),
       trace: {
         profile: state.profile,
         candidates: matches.length,
@@ -1212,7 +1228,7 @@ function updateTrace(answer) {
   renderTraceEvidence(answer);
 }
 
-async function requestServerAnswer(question, traceId, timeoutMs = 8000, sources = state.sources, messages = state.messages) {
+async function requestServerAnswer(question, traceId, timeoutMs = 12000, sources = state.sources, messages = state.messages) {
   const controller = new AbortController();
   const timeout = new Promise((_, reject) => {
     const timer = setTimeout(() => {
@@ -1275,7 +1291,7 @@ async function handleQuestion(question) {
   const searchableSources = scopedSources.filter((source) => source.content).slice(0, 25);
   if (state.settings.serverRetrieval !== false && searchableSources.length) {
     try {
-      answer = await requestServerAnswer(clean, traceId, 8000, scopedSources, state.messages);
+      answer = await requestServerAnswer(clean, traceId, 12000, scopedSources, state.messages);
     } catch {
       answer = answerFor(localRetrievalQuestion, scopedSources);
       answer.traceId = traceId;

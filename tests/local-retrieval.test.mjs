@@ -27,6 +27,7 @@ const profileSource = {
 const currentRole = context.localRetrieval.answerFor("what is tongxin working as now?", [profileSource]);
 assert.match(currentRole.text, /Platform & AI Automation Engineer/);
 assert.equal(currentRole.sources, "1 source");
+assert.equal(currentRole.evidence.length, 1);
 assert.equal(currentRole.trace.vector.used, false);
 
 const built = context.localRetrieval.answerFor("what did tongxin build", [profileSource]);
