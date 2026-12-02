@@ -95,9 +95,15 @@ function closeModal() {
   $("#modal-backdrop").classList.add("hidden");
 }
 
-function addSource(name, type = "PDF") {
+function addSource(name, type = "PDF", content = "") {
   state.sourceCount += 1;
-  const source = { name, type, status: "Processing", detail: "Queued for extraction · just now" };
+  const source = {
+    name,
+    type,
+    status: "Processing",
+    detail: "Queued for extraction · just now",
+    content: content.slice(0, 200000)
+  };
   state.sources.unshift(source);
   saveState();
   const list = $("#source-list");
@@ -131,8 +137,34 @@ function renderSources() {
   $(".count-chip").textContent = state.sourceCount;
 }
 
+function findTextEvidence(question) {
+  const terms = question.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2);
+  if (!terms.length) return null;
+  let best = null;
+  state.sources.forEach((source) => {
+    if (!source.content) return;
+    const sentences = source.content.split(/(?<=[.!?])\s+/).filter(Boolean);
+    sentences.forEach((sentence) => {
+      const normalized = sentence.toLowerCase();
+      const score = terms.reduce((total, term) => total + (normalized.includes(term) ? 1 : 0), 0);
+      if (!best || score > best.score) best = { score, sentence, source };
+    });
+  });
+  return best && best.score >= 2 ? best : null;
+}
+
 function answerFor(question) {
   const normalized = question.toLowerCase();
+  const evidence = findTextEvidence(question);
+  if (evidence) {
+    return {
+      text: `Based on the connected workspace: ${evidence.sentence.trim()}`,
+      confidence: `${Math.min(82 + evidence.score * 3, 97)}%`,
+      sources: "1 source",
+      chunks: `${Math.max(3, evidence.score + 2)} chunks`,
+      evidenceSource: evidence.source.name
+    };
+  }
   if (normalized.includes("retention") || normalized.includes("strategy")) {
     return {
       text: "The retention strategy shifted from broad lifecycle campaigns to a focused early-success motion. The playbook prioritizes first-value milestones, proactive health signals, and segment-specific save plays. The largest change is that expansion is now measured after the customer reaches the product’s activation threshold.",
@@ -186,6 +218,10 @@ function updateTrace(answer) {
   const badge = $(".trace-heading .badge");
   badge.textContent = answer.abstained ? "Abstained" : "Grounded";
   badge.className = answer.abstained ? "badge warning" : "badge success";
+  if (answer.evidenceSource) {
+    const evidenceName = $(".evidence-item b");
+    if (evidenceName) evidenceName.textContent = answer.evidenceSource;
+  }
 }
 
 function handleQuestion(question) {
@@ -422,15 +458,23 @@ function setupInteractions() {
     navigate("chat");
     handleQuestion(button.dataset.question);
   }));
-  $("#file-input").addEventListener("change", (event) => {
-    [...event.target.files].forEach((file) => addSource(file.name, file.name.toLowerCase().includes("pdf") ? "PDF" : "TXT"));
+  $("#file-input").addEventListener("change", async (event) => {
+    for (const file of event.target.files) {
+      const readable = file.type.startsWith("text/") || /\.(txt|md|csv|json)$/i.test(file.name);
+      const content = readable ? await file.text() : "";
+      addSource(file.name, readable ? "TXT" : "PDF", content);
+    }
     showToast(`${event.target.files.length || 0} file${event.target.files.length === 1 ? "" : "s"} queued`);
     event.target.value = "";
   });
   $("#dropzone").addEventListener("dragover", (event) => event.preventDefault());
-  $("#dropzone").addEventListener("drop", (event) => {
+  $("#dropzone").addEventListener("drop", async (event) => {
     event.preventDefault();
-    [...event.dataTransfer.files].forEach((file) => addSource(file.name, file.name.toLowerCase().includes("pdf") ? "PDF" : "TXT"));
+    for (const file of event.dataTransfer.files) {
+      const readable = file.type.startsWith("text/") || /\.(txt|md|csv|json)$/i.test(file.name);
+      const content = readable ? await file.text() : "";
+      addSource(file.name, readable ? "TXT" : "PDF", content);
+    }
     showToast("Files queued for processing");
   });
 }

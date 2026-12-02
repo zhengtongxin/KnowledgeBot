@@ -8,6 +8,7 @@ Live site: https://knowledgebot-studio.vercel.app
 
 - Workspace dashboard with knowledge activity and quality metrics
 - File upload and connector onboarding flows
+- Browser-side retrieval for uploaded `.txt`, `.md`, `.csv`, and `.json` content
 - Persistent local workspace state
 - Recall, Balanced, and Precision retrieval profiles
 - Grounded chat preview with an internal response trace
@@ -24,7 +25,7 @@ Open http://localhost:4173.
 
 ## Prototype boundary
 
-The deployed site is an interactive front-end prototype. File ingestion, indexing, retrieval, and generation are currently simulated in the browser. The production target is documented in the site's Docs section:
+The deployed site is an interactive front-end prototype. Text files are read and searched locally in the browser; heavier formats and production ingestion are simulated. The production target is documented in the site's Docs section:
 
 - Next.js and TypeScript
 - PostgreSQL with pgvector

@@ -19,7 +19,7 @@ for (const id of ["chat-form", "chat-input", "source-list", "profile-control", "
   assert.ok(html.includes(`id="${id}"`), `Missing interactive element: ${id}`);
 }
 
-for (const feature of ["function openSearch", "function openSettings", "function exportReport", "function exportTraces", "function handleQuestion"]) {
+for (const feature of ["function openSearch", "function openSettings", "function exportReport", "function exportTraces", "function findTextEvidence", "function handleQuestion"]) {
   assert.ok(app.includes(feature), `Missing feature: ${feature}`);
 }
 
