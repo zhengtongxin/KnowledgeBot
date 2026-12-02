@@ -1,0 +1,46 @@
+# KnowledgeBot Studio
+
+KnowledgeBot Studio is a product prototype for turning growing business knowledge into grounded, answer-only chatbots.
+
+Live site: https://knowledgebot-studio.vercel.app
+
+## Current experience
+
+- Workspace dashboard with knowledge activity and quality metrics
+- File upload and connector onboarding flows
+- Persistent local workspace state
+- Recall, Balanced, and Precision retrieval profiles
+- Grounded chat preview with an internal response trace
+- Retrieval settings, command palette, evaluation exports, and trace exports
+- Embedded architecture, PRD, developer prompt, evaluation, and privacy documentation
+
+## Local preview
+
+```bash
+python3 -m http.server 4173
+```
+
+Open http://localhost:4173.
+
+## Prototype boundary
+
+The deployed site is an interactive front-end prototype. File ingestion, indexing, retrieval, and generation are currently simulated in the browser. The production target is documented in the site's Docs section:
+
+- Next.js and TypeScript
+- PostgreSQL with pgvector
+- S3-compatible object storage
+- Redis-backed ingestion and evaluation jobs
+- Provider-agnostic embedding, reranking, generation, OCR, and transcription adapters
+- Tenant isolation, RBAC, encryption, deletion, export, and audit logging
+
+## Verification
+
+The project has been checked with:
+
+- JavaScript syntax validation
+- Browser loading and console-error checks
+- Navigation and command-palette tests
+- LocalStorage persistence tests
+- Retrieval-profile chat behavior tests
+- Evaluation and trace export tests
+- Live Vercel deployment checks

@@ -1,0 +1,421 @@
+const routeTitles = {
+  overview: "Overview",
+  knowledge: "Knowledge",
+  chatbots: "Chatbots",
+  chat: "Live preview",
+  evaluations: "Evaluations",
+  traces: "Traces",
+  docs: "Docs"
+};
+
+const profileData = {
+  recall: { score: "86%", title: "Recall retrieval", copy: "Explores more candidates to surface the broadest set of relevant evidence.", meter: "78%", recall: "96%", precision: "82%", latency: "2.6s" },
+  balanced: { score: "91%", title: "Balanced retrieval", copy: "Strong evidence coverage with a tight, low-latency answer path.", meter: "91%", recall: "88%", precision: "93%", latency: "1.8s" },
+  precision: { score: "94%", title: "Precision retrieval", copy: "Keeps only high-confidence evidence when accuracy matters more than coverage.", meter: "96%", recall: "79%", precision: "97%", latency: "1.2s" }
+};
+
+const implementationPrompt = `Build a multi-tenant KnowledgeBot Studio with Next.js, TypeScript, PostgreSQL + pgvector, S3-compatible storage, Redis-backed jobs, and provider-agnostic adapters.
+
+Ingest PDFs, websites, databases, tickets, APIs, images, and audio. Run extract -> transcribe -> chunk -> enrich -> embed -> index continuously. Retrieve with hybrid semantic/keyword search, metadata, freshness, and reranking. Expose Recall, Balanced, and Precision profiles.
+
+Answer questions only. Preserve evidence IDs, confidence, timings, token usage, and model calls in an internal trace. Abstain when evidence is weak. Isolate tenants with RLS, RBAC, encryption, deletion, export, and audit logs. Evaluate recall, precision, correctness, groundedness, latency, and cost.`;
+
+const STORAGE_KEY = "knowledgebot-studio-state-v1";
+const state = {
+  route: "overview",
+  profile: "balanced",
+  toastTimer: null,
+  sourceCount: 18,
+  sources: [],
+  messages: [],
+  settings: { topK: 24, rerank: true, abstain: true }
+};
+
+const $ = (selector, root = document) => root.querySelector(selector);
+const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+
+function showToast(message) {
+  const toast = $("#toast");
+  $("#toast-message").textContent = message;
+  toast.classList.remove("hidden");
+  clearTimeout(state.toastTimer);
+  state.toastTimer = setTimeout(() => toast.classList.add("hidden"), 2800);
+}
+
+function saveState() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({
+    profile: state.profile,
+    sources: state.sources,
+    messages: state.messages,
+    sourceCount: state.sourceCount,
+    settings: state.settings
+  }));
+}
+
+function loadState() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+    state.profile = saved.profile || "balanced";
+    state.sources = Array.isArray(saved.sources) ? saved.sources : [];
+    state.messages = Array.isArray(saved.messages) ? saved.messages : [];
+    state.sourceCount = Number(saved.sourceCount) || 18;
+    state.settings = { topK: 24, rerank: true, abstain: true, ...(saved.settings || {}) };
+  } catch {
+    state.profile = "balanced";
+    state.sources = [];
+    state.messages = [];
+    state.sourceCount = 18;
+    state.settings = { topK: 24, rerank: true, abstain: true };
+  }
+}
+
+function navigate(route) {
+  if (!routeTitles[route]) return;
+  state.route = route;
+  $$(".page").forEach((page) => page.classList.toggle("active", page.id === `page-${route}`));
+  $$(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.route === route));
+  $("#breadcrumb-title").textContent = routeTitles[route];
+  history.replaceState(null, "", `#${route}`);
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function openModal(type = "knowledge") {
+  const backdrop = $("#modal-backdrop");
+  const isBot = type === "bot";
+  $("#modal-eyebrow").textContent = isBot ? "Generate chatbot" : "New knowledge base";
+  $("#modal-title").textContent = isBot ? "Describe the job your bot should do." : "Give your answer engine a home.";
+  $("#modal-copy").textContent = isBot ? "We will infer the right retrieval profile, source scope, and response style." : "Start with a name and a few sources. You can add more at any time.";
+  $("#modal-input").value = isBot ? "Answer customer questions from our help center and account database." : "Customer knowledge";
+  $("#modal-form").dataset.type = type;
+  backdrop.classList.remove("hidden");
+  setTimeout(() => $("#modal-input").focus(), 30);
+}
+
+function closeModal() {
+  $("#modal-backdrop").classList.add("hidden");
+}
+
+function addSource(name, type = "PDF") {
+  state.sourceCount += 1;
+  const source = { name, type, status: "Processing", detail: "Queued for extraction · just now" };
+  state.sources.unshift(source);
+  saveState();
+  const list = $("#source-list");
+  const row = document.createElement("div");
+  row.className = "source-row";
+  row.innerHTML = `<div class="source-icon ${type.toLowerCase()}">${type}</div><div><b>${name}</b><small>${source.detail}</small></div><span class="badge warning">Processing</span>`;
+  list.prepend(row);
+  $(".count-chip").textContent = state.sourceCount;
+  setTimeout(() => {
+    source.status = "Indexed";
+    source.detail = "Indexed just now · ready to search";
+    saveState();
+    const badge = $(".badge", row);
+    if (badge) {
+      badge.textContent = "Indexed";
+      badge.className = "badge success";
+      $("small", row).textContent = source.detail;
+    }
+  }, 1700);
+}
+
+function renderSources() {
+  const list = $("#source-list");
+  if (!state.sources.length) return;
+  state.sources.slice().reverse().forEach((source) => {
+    const row = document.createElement("div");
+    row.className = "source-row";
+    row.innerHTML = `<div class="source-icon ${source.type.toLowerCase()}">${source.type}</div><div><b>${source.name}</b><small>${source.detail}</small></div><span class="badge ${source.status === "Indexed" ? "success" : "warning"}">${source.status}</span>`;
+    list.prepend(row);
+  });
+  $(".count-chip").textContent = state.sourceCount;
+}
+
+function answerFor(question) {
+  const normalized = question.toLowerCase();
+  if (normalized.includes("retention") || normalized.includes("strategy")) {
+    return {
+      text: "The retention strategy shifted from broad lifecycle campaigns to a focused early-success motion. The playbook prioritizes first-value milestones, proactive health signals, and segment-specific save plays. The largest change is that expansion is now measured after the customer reaches the product’s activation threshold.",
+      confidence: "94%",
+      sources: "4 sources",
+      chunks: "12 chunks"
+    };
+  }
+  if (normalized.includes("research") || normalized.includes("customer")) {
+    return {
+      text: "The latest research points to three recurring needs: faster onboarding, clearer ownership of account data, and more visible progress after support conversations. Interview participants responded best to short answers with a clear next step and a link to the relevant owner in their account record.",
+      confidence: "89%",
+      sources: "7 sources",
+      chunks: "19 chunks"
+    };
+  }
+  if (normalized.includes("24-hour") || normalized.includes("promise") || normalized.includes("sla")) {
+    return {
+      text: "I do not have enough evidence to promise a 24-hour response time. The connected sources describe an internal target, but they do not establish a customer-facing service-level commitment. I recommend confirming the approved policy before making that promise.",
+      confidence: "62%",
+      sources: "2 sources",
+      chunks: "5 chunks",
+      abstained: true
+    };
+  }
+  return {
+    text: "I found a few relevant signals across the workspace, but I need a more specific question to give you a reliable answer. Try asking about retention, customer research, billing, account data, or the latest product policy.",
+    confidence: "76%",
+    sources: "3 sources",
+    chunks: "8 chunks"
+  };
+}
+
+function renderMessage(role, text, meta = "") {
+  const messages = $("#chat-messages");
+  const message = document.createElement("div");
+  message.className = `message ${role === "user" ? "user-message" : "bot-message"}`;
+  message.innerHTML = `<div class="message-avatar">${role === "user" ? "T" : "✦"}</div><div class="message-content"><div class="message-name">${role === "user" ? "You" : "Acme Assistant"} <small>${meta || "just now"}</small></div><p>${text}</p></div>`;
+  messages.appendChild(message);
+  messages.scrollTop = messages.scrollHeight;
+}
+
+function renderMessages() {
+  state.messages.forEach((message) => renderMessage(message.role, message.text, message.meta));
+}
+
+function updateTrace(answer) {
+  $("#trace-confidence").textContent = answer.confidence;
+  $(".confidence-bar span").style.width = answer.confidence;
+  $(".trace-stats").innerHTML = `<span>${answer.chunks}</span><span>${answer.sources}</span><span>${answer.abstained ? "1.1s" : "1.8s"}</span>`;
+  const badge = $(".trace-heading .badge");
+  badge.textContent = answer.abstained ? "Abstained" : "Grounded";
+  badge.className = answer.abstained ? "badge warning" : "badge success";
+}
+
+function handleQuestion(question) {
+  const clean = question.trim();
+  if (!clean) return;
+  renderMessage("user", clean);
+  const answer = answerFor(clean);
+  const confidence = Number.parseInt(answer.confidence, 10);
+  if (state.profile === "recall") {
+    answer.confidence = `${Math.min(confidence + 2, 98)}%`;
+    answer.sources = "6 sources";
+    answer.chunks = "16 chunks";
+    answer.text += " I also included broader context from adjacent sources to reduce the chance of missing a relevant signal.";
+  }
+  if (state.profile === "precision" && confidence < 85) {
+    answer.text = "I do not have enough high-confidence evidence to answer that reliably under Precision mode. Try adding a more specific source or switching to Balanced retrieval.";
+    answer.confidence = "58%";
+    answer.sources = "1 source";
+    answer.chunks = "3 chunks";
+    answer.abstained = true;
+  }
+  state.messages.push({ role: "user", text: clean, meta: "just now" });
+  saveState();
+  const loading = document.createElement("div");
+  loading.className = "message bot-message";
+  loading.innerHTML = `<div class="message-avatar">✦</div><div class="message-content"><div class="message-name">Acme Assistant <small>retrieving evidence</small></div><p>Searching the workspace and checking the evidence...</p></div>`;
+  $("#chat-messages").appendChild(loading);
+  $("#chat-messages").scrollTop = $("#chat-messages").scrollHeight;
+  setTimeout(() => {
+    loading.remove();
+    const meta = answer.abstained ? "abstained" : "grounded answer";
+    renderMessage("bot", answer.text, meta);
+    state.messages.push({ role: "bot", text: answer.text, meta });
+    saveState();
+    updateTrace(answer);
+    showToast(answer.abstained ? "Trace saved · insufficient evidence" : "Trace saved · answer grounded");
+  }, 720);
+}
+
+function setProfile(profile, notify = true) {
+  state.profile = profile;
+  saveState();
+  const data = profileData[profile];
+  $$("#profile-control button").forEach((button) => button.classList.toggle("selected", button.dataset.profile === profile));
+  $("#profile-score").textContent = data.score;
+  $("#profile-title").textContent = data.title;
+  $("#profile-copy").textContent = data.copy;
+  $("#profile-meter").style.width = data.meter;
+  $("#recall-value").textContent = data.recall;
+  $("#precision-value").textContent = data.precision;
+  $("#latency-value").textContent = data.latency;
+  if (notify) showToast(`${data.title} selected`);
+}
+
+function openSearch() {
+  if ($("#search-backdrop")) return;
+  const backdrop = document.createElement("div");
+  backdrop.className = "search-backdrop";
+  backdrop.id = "search-backdrop";
+  backdrop.innerHTML = `<div class="search-dialog"><div class="search-input-wrap"><span>⌕</span><input id="global-search" placeholder="Search pages and actions..." autocomplete="off" /><kbd>ESC</kbd></div><div class="search-results"><button data-search-route="overview">Overview <small>Workspace health and activity</small></button><button data-search-route="knowledge">Knowledge <small>Upload and connect sources</small></button><button data-search-route="chat">Ask the assistant <small>Open grounded chat preview</small></button><button data-search-route="evaluations">Evaluations <small>Measure retrieval and answers</small></button><button data-search-route="traces">Traces <small>Inspect evidence and latency</small></button><button data-search-route="docs">Architecture & docs <small>Read the product spec</small></button></div><div class="search-foot"><span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>↵</kbd> open</span></div></div>`;
+  document.body.appendChild(backdrop);
+  const input = $("#global-search", backdrop);
+  input.focus();
+  input.addEventListener("input", () => {
+    const query = input.value.toLowerCase();
+    $$("[data-search-route]", backdrop).forEach((button) => {
+      button.hidden = !button.textContent.toLowerCase().includes(query);
+    });
+  });
+  backdrop.addEventListener("click", (event) => {
+    if (event.target === backdrop) backdrop.remove();
+    const button = event.target.closest("[data-search-route]");
+    if (button) {
+      navigate(button.dataset.searchRoute);
+      backdrop.remove();
+    }
+  });
+}
+
+function openSettings() {
+  if ($("#settings-backdrop")) return;
+  const backdrop = document.createElement("div");
+  backdrop.className = "search-backdrop";
+  backdrop.id = "settings-backdrop";
+  backdrop.innerHTML = `<div class="modal settings-modal"><button class="modal-close" data-close-settings>×</button><div class="eyebrow">Retrieval controls</div><h2>Shape the answer path.</h2><p>These controls map directly to the production retrieval profile.</p><div class="settings-form"><label class="setting-row"><span>Candidate depth</span><select id="setting-topk"><option value="12">12 · fast</option><option value="24">24 · balanced</option><option value="48">48 · deep</option></select></label><label class="toggle-row"><span><b>Cross-encoder reranking</b><small>Reorder evidence before generation.</small></span><input id="setting-rerank" type="checkbox" /></label><label class="toggle-row"><span><b>Abstain on weak evidence</b><small>Prefer a clear boundary over a guess.</small></span><input id="setting-abstain" type="checkbox" /></label></div><button class="primary-button full" data-save-settings>Save retrieval settings →</button></div>`;
+  document.body.appendChild(backdrop);
+  $("#setting-topk", backdrop).value = String(state.settings.topK);
+  $("#setting-rerank", backdrop).checked = state.settings.rerank;
+  $("#setting-abstain", backdrop).checked = state.settings.abstain;
+  backdrop.addEventListener("click", (event) => {
+    if (event.target === backdrop || event.target.closest("[data-close-settings]")) backdrop.remove();
+    if (event.target.closest("[data-save-settings]")) {
+      state.settings = {
+        topK: Number($("#setting-topk", backdrop).value),
+        rerank: $("#setting-rerank", backdrop).checked,
+        abstain: $("#setting-abstain", backdrop).checked
+      };
+      saveState();
+      backdrop.remove();
+      showToast("Retrieval settings saved");
+    }
+  });
+}
+
+function downloadFile(filename, content, type) {
+  const blob = new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 500);
+}
+
+function exportReport() {
+  const report = {
+    generatedAt: new Date().toISOString(),
+    workspace: "Acme Research",
+    overallScore: 91.4,
+    metrics: { recall: 88.2, precision: 93.1, correctness: 90.6, groundedness: 91.4 },
+    qualityBySource: {
+      "help.acme.com / billing": 96,
+      "Q3 Retention Playbook": 93,
+      "Customer accounts": 91,
+      "Research interviews": 84
+    }
+  };
+  downloadFile("knowledgebot-evaluation-report.json", JSON.stringify(report, null, 2), "application/json");
+  showToast("Evaluation report downloaded");
+}
+
+function exportTraces() {
+  const rows = [
+    ["Question", "Profile", "Confidence", "Latency", "Status"],
+    ["What changed in our retention strategy?", "Balanced", "94%", "1.8s", "Grounded"],
+    ["Summarize the latest customer research.", "Recall", "89%", "2.4s", "Grounded"],
+    ["Can we promise a 24-hour response time?", "Precision", "62%", "1.1s", "Abstained"],
+    ["Which segment has the highest expansion?", "Balanced", "92%", "1.6s", "Grounded"]
+  ];
+  downloadFile("knowledgebot-traces.csv", rows.map((row) => row.map((cell) => `"${cell}"`).join(",")).join("\n"), "text/csv");
+  showToast("Trace export downloaded");
+}
+
+function setupInteractions() {
+  $$("[data-route]").forEach((element) => element.addEventListener("click", () => navigate(element.dataset.route)));
+  $(".top-actions .icon-button[title='Search']").addEventListener("click", openSearch);
+  $$("[data-action]").forEach((element) => element.addEventListener("click", () => {
+    const action = element.dataset.action;
+    if (action === "create-kb") openModal("knowledge");
+    if (action === "create-bot") openModal("bot");
+    if (action === "configure-bot") showToast("Configuration drawer is ready for your backend");
+    if (action === "connect-source") showToast("Connector setup opened");
+    if (action === "open-settings") openSettings();
+    if (action === "export-report") exportReport();
+    if (action === "export-traces") exportTraces();
+    if (action === "close-modal") closeModal();
+    if (action === "run-evaluation") showToast("Evaluation run queued · 128 questions");
+    if (action === "copy-prompt") {
+      navigator.clipboard?.writeText(implementationPrompt);
+      showToast("Implementation prompt copied");
+    }
+  }));
+  $$("#profile-control button").forEach((button) => button.addEventListener("click", () => setProfile(button.dataset.profile)));
+  $$(".option-chip").forEach((button) => button.addEventListener("click", () => {
+    $$(".option-chip").forEach((chip) => chip.classList.remove("selected"));
+    button.classList.add("selected");
+  }));
+  $$(".docs-link").forEach((button) => button.addEventListener("click", () => {
+    $$(".docs-link").forEach((link) => link.classList.toggle("active", link === button));
+    $$(".docs-section").forEach((section) => section.classList.toggle("active", section.id === `doc-${button.dataset.doc}`));
+  }));
+  $("#modal-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const type = event.currentTarget.dataset.type;
+    const value = $("#modal-input").value.trim() || "New source";
+    closeModal();
+    if (type === "bot") {
+      navigate("chatbots");
+      showToast("Chatbot generated · review the draft");
+    } else {
+      addSource(value, "PDF");
+      navigate("knowledge");
+      showToast("Knowledge base created");
+    }
+  });
+  $("#modal-backdrop").addEventListener("click", (event) => {
+    if (event.target === event.currentTarget) closeModal();
+  });
+  document.addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      openSearch();
+    }
+    if (event.key === "Escape") {
+      closeModal();
+      $("#search-backdrop")?.remove();
+    }
+  });
+  $("#chat-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const input = $("#chat-input");
+    handleQuestion(input.value);
+    input.value = "";
+  });
+  $$(".suggestions button").forEach((button) => button.addEventListener("click", () => {
+    navigate("chat");
+    handleQuestion(button.dataset.question);
+  }));
+  $("#file-input").addEventListener("change", (event) => {
+    [...event.target.files].forEach((file) => addSource(file.name, file.name.toLowerCase().includes("pdf") ? "PDF" : "TXT"));
+    showToast(`${event.target.files.length || 0} file${event.target.files.length === 1 ? "" : "s"} queued`);
+    event.target.value = "";
+  });
+  $("#dropzone").addEventListener("dragover", (event) => event.preventDefault());
+  $("#dropzone").addEventListener("drop", (event) => {
+    event.preventDefault();
+    [...event.dataTransfer.files].forEach((file) => addSource(file.name, file.name.toLowerCase().includes("pdf") ? "PDF" : "TXT"));
+    showToast("Files queued for processing");
+  });
+}
+
+function initialize() {
+  loadState();
+  $("#prompt-code").textContent = implementationPrompt;
+  setProfile(state.profile, false);
+  renderSources();
+  renderMessages();
+  setupInteractions();
+  const route = window.location.hash.replace("#", "");
+  if (routeTitles[route]) navigate(route);
+}
+
+initialize();
