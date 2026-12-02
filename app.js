@@ -994,12 +994,20 @@ function localStem(term) {
 }
 
 const localConceptVariants = {
-  work: ["working", "job", "role", "position"],
-  job: ["work", "role", "position", "current"],
+  work: ["working", "job", "role", "position", "current", "today"],
+  job: ["work", "working", "role", "position", "current", "today"],
+  role: ["work", "working", "job", "position", "current", "today"],
+  position: ["work", "working", "job", "role", "current", "today"],
+  current: ["now", "today", "present", "job", "role", "position"],
+  now: ["current", "today", "present", "job", "role", "position"],
+  today: ["current", "now", "present", "job", "role", "position"],
   build: ["built", "founded", "created", "developed"],
   degree: ["education", "university", "bachelor", "economics"],
   experience: ["career", "work"],
-  skill: ["capability", "programming", "scripting"]
+  skill: ["capability", "programming", "scripting"],
+  achieve: ["achieved", "outcome", "result", "impact"],
+  technology: ["technologies", "tool", "platform", "stack"],
+  company: ["employer", "organization", "worked", "work"]
 };
 const localStopWords = new Set(["what", "which", "who", "how", "why", "when", "where", "is", "are", "was", "were", "did", "does", "do", "done", "tell", "about", "give", "please", "would", "could", "can", "me", "my", "the", "a", "an", "of", "at", "to", "for", "and", "or", "good", "bad", "many"]);
 
@@ -1023,10 +1031,16 @@ function findTextEvidenceList(question, sources = state.sources) {
         return total + (variants.some((variant) => normalizedTokens.has(variant)) ? 1 : 0);
       }, 0)
         + entityTerms.reduce((bonus, entity) => bonus + (terms.includes(entity) && normalized.includes(entity) ? 1 : 0), 0);
-      if (totalScore > 0) matches.push({ score: totalScore, sentence, source });
+      const sourceMatchBonus = terms.some((term) => source.name?.toLowerCase().includes(term)) ? 1 : 0;
+      const score = totalScore + sourceMatchBonus;
+      if (score > 0) matches.push({ score, sentence, source });
     });
   });
-  return matches.sort((left, right) => right.score - left.score).filter((match) => match.score >= 2).slice(0, 3);
+  const minimumScore = terms.length === 1 ? 1 : 2;
+  return matches
+    .sort((left, right) => right.score - left.score)
+    .filter((match) => match.score >= minimumScore)
+    .slice(0, 3);
 }
 
 function findTextEvidence(question, sources = state.sources) {
@@ -1048,12 +1062,23 @@ function answerFor(question, sources = state.sources) {
     const answerText = answerEvidence.length > 1
       ? `Key findings: ${answerEvidence.map((item) => item.sentence.trim()).join(" • ")}`
       : `Based on the connected workspace: ${evidence.sentence.trim()}`;
+    const uniqueSources = new Set(answerEvidence.map((item) => item.source.name));
     return {
       text: answerText,
       confidence: `${Math.min(82 + evidence.score * 3, 97)}%`,
-      sources: `${Math.min(answerEvidence.length, 4)} source${answerEvidence.length === 1 ? "" : "s"}`,
-      chunks: `${Math.max(3, evidence.score + answerEvidence.length + 1)} chunks`,
-      evidenceSource: evidence.source.name
+      sources: `${uniqueSources.size} source${uniqueSources.size === 1 ? "" : "s"}`,
+      chunks: `${answerEvidence.length} chunk${answerEvidence.length === 1 ? "" : "s"}`,
+      evidenceSource: evidence.source.name,
+      trace: {
+        profile: state.profile,
+        candidates: matches.length,
+        retainedEvidence: answerEvidence.length,
+        topScore: evidence.score,
+        queryTerms: normalized.split(/[^a-z0-9]+/).filter((term) => term.length > 2 && !localStopWords.has(term)).map(localStem),
+        checkpoints: ["query.received", "sources.scoped", "evidence.retrieved", "policy.checked", "answer.ready"],
+        vector: { used: false, model: "local lexical fallback", topScore: 0 },
+        ranking: "local-tf-idf+concept+entity"
+      }
     };
   }
   if (normalized.includes("retention") || normalized.includes("strategy")) {
@@ -1117,9 +1142,13 @@ function renderMessages() {
 function updateTrace(answer) {
   $("#trace-confidence").textContent = answer.confidence;
   $(".confidence-bar span").style.width = answer.confidence;
-  $(".trace-stats").innerHTML = `<span>${answer.chunks}</span><span>${answer.sources}</span><span>${answer.abstained ? "1.1s" : "1.8s"}</span>`;
+  const latency = Number.isFinite(answer.latencyMs)
+    ? `${Math.max(answer.latencyMs / 1000, 0.1).toFixed(1)}s`
+    : "<10ms";
+  $(".trace-stats").innerHTML = `<span>${answer.chunks}</span><span>${answer.sources}</span><span>${latency}</span>`;
   const timelineDetails = $$(".timeline-item small");
-  if (timelineDetails[0]) timelineDetails[0].textContent = `Retrieval: ${answer.retrievalMode || "local"}`;
+  const generationMode = answer.trace?.generation?.mode || "retrieval only";
+  if (timelineDetails[0]) timelineDetails[0].textContent = `Retrieval: ${answer.retrievalMode || "local"} · Generation: ${generationMode}`;
   const traceHeading = $(".trace-heading");
   let traceId = $(".trace-id", traceHeading);
   if (!traceId) {
@@ -1129,9 +1158,9 @@ function updateTrace(answer) {
   }
   traceId.textContent = `Trace ${answer.traceId || "local"}`;
   const retrievalTrace = answer.trace || {};
-  const candidateDepth = retrievalTrace.candidateDepth || state.settings.topK;
+  const candidateDepth = retrievalTrace.candidates || retrievalTrace.candidateDepth || state.settings.topK;
   const retainedEvidence = retrievalTrace.retainedEvidence;
-  if (timelineDetails[1]) timelineDetails[1].textContent = `${candidateDepth} candidates → ${answer.chunks}`;
+  if (timelineDetails[1]) timelineDetails[1].textContent = `${candidateDepth} candidates → ${retainedEvidence ?? answer.chunks}`;
   if (timelineDetails[2]) {
     timelineDetails[2].textContent = retainedEvidence === undefined
       ? (state.settings.rerank ? "Reranked evidence · freshness weighted" : "Ranked without cross-encoder reranking")
@@ -1222,16 +1251,11 @@ async function handleQuestion(question) {
   }
   const confidence = Number.parseInt(answer.confidence, 10);
   if (state.profile === "recall") {
-    answer.confidence = `${Math.min(confidence + 2, 98)}%`;
-    answer.sources = "6 sources";
-    answer.chunks = "16 chunks";
-    answer.text += " I also included broader context from adjacent sources to reduce the chance of missing a relevant signal.";
+    if (!answer.abstained) answer.confidence = `${Math.min(confidence + 2, 98)}%`;
   }
   if (state.profile === "precision" && confidence < 85) {
     answer.text = "I do not have enough high-confidence evidence to answer that reliably under Precision mode. Try adding a more specific source or switching to Balanced retrieval.";
     answer.confidence = "58%";
-    answer.sources = "1 source";
-    answer.chunks = "3 chunks";
     answer.abstained = true;
   }
   state.messages.push({ role: "user", text: clean, meta: "just now" });

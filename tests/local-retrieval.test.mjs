@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import vm from "node:vm";
+
+const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
+const start = app.indexOf("function localStem");
+const end = app.indexOf("function activeBotName");
+assert.ok(start >= 0 && end > start, "Local retrieval implementation was not found");
+
+const context = vm.createContext({
+  state: {
+    profile: "balanced",
+    sources: []
+  }
+});
+vm.runInContext(`${app.slice(start, end)}\nthis.localRetrieval = { answerFor, findTextEvidenceList };`, context);
+
+const profileSource = {
+  name: "Tongxin Career Highlights",
+  content: [
+    "Tongxin built and owns Avibe at Xiaomi Technologies Singapore.",
+    "Tongxin's current job is Platform & AI Automation Engineer at Xiaomi Technologies Singapore.",
+    "Tongxin reduced manual handling from 40 hours per week to 5 hours per week at Xiaomi."
+  ].join("\n")
+};
+
+const currentRole = context.localRetrieval.answerFor("what is tongxin working as now?", [profileSource]);
+assert.match(currentRole.text, /Platform & AI Automation Engineer/);
+assert.equal(currentRole.sources, "1 source");
+assert.equal(currentRole.trace.vector.used, false);
+
+const built = context.localRetrieval.answerFor("what did tongxin build", [profileSource]);
+assert.match(built.text, /Avibe/);
+
+const achievement = context.localRetrieval.answerFor("what did tongxin achieve at Xiaomi", [profileSource]);
+assert.match(achievement.text, /40 hours per week to 5 hours per week/);
+
+const singleTerm = context.localRetrieval.answerFor("Avibe", [profileSource]);
+assert.match(singleTerm.text, /Avibe/);
+
+console.log("Local retrieval checks passed: colloquial role, build, achievement, and single-term fallback.");

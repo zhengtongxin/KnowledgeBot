@@ -370,9 +370,9 @@ select:focus-visible {
 .prompt-tags span { padding: 5px 8px; border: 1px solid var(--line); border-radius: 20px; color: var(--dim); font-size: 9px; }
 .chat-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 24px; }
 .chat-header-actions { display: flex; gap: 9px; align-items: center; }
-.chat-layout { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(310px, .75fr); gap: 14px; min-height: 595px; }
-.chat-panel { display: flex; flex-direction: column; min-height: 595px; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(13, 27, 45, .74); }
-.chat-messages { flex: 1; padding: 27px; overflow: auto; }
+.chat-layout { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(310px, .75fr); gap: 14px; height: min(720px, calc(100vh - 185px)); min-height: 560px; overflow: hidden; }
+.chat-panel { display: flex; flex-direction: column; min-height: 0; height: 100%; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(13, 27, 45, .74); }
+.chat-messages { flex: 1; min-height: 0; padding: 27px; overflow-y: auto; overscroll-behavior: contain; }
 .message { display: flex; gap: 11px; max-width: 770px; margin-bottom: 22px; }
 .message.user-message { margin-left: auto; flex-direction: row-reverse; }
 .message-avatar { flex: 0 0 30px; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 9px; color: var(--bg); background: var(--lime); font-weight: 900; }
@@ -396,7 +396,7 @@ select:focus-visible {
 .send-button { width: 32px; height: 32px; border: 0; border-radius: 8px; color: var(--bg); background: var(--lime); font-size: 17px; font-weight: 800; }
 .send-button:disabled { cursor: wait; opacity: .62; }
 .chat-composer small { display: block; color: var(--dim); font-size: 9px; margin-top: 9px; }
-.trace-panel { padding: 21px; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(13, 27, 45, .74); }
+.trace-panel { min-height: 0; height: 100%; overflow-y: auto; padding: 21px; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(13, 27, 45, .74); }
 .trace-heading { display: flex; justify-content: space-between; align-items: flex-start; }
 .trace-heading h2 { margin: 7px 0 0; font-size: 22px; letter-spacing: -.05em; }
 .trace-profile-control {
@@ -630,6 +630,7 @@ select:focus-visible {
   .hero { grid-template-columns: 1fr; }
   .hero-visual { min-height: 260px; }
   .knowledge-layout, .chat-layout { grid-template-columns: 1fr; }
+  .chat-layout { height: calc(100vh - 175px); min-height: 620px; }
   .trace-panel { min-height: 0; }
 }
 @media (max-width: 780px) {
