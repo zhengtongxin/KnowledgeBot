@@ -263,6 +263,11 @@ async function handleQuestion(question) {
   const clean = question.trim();
   if (!clean) return;
   renderMessage("user", clean);
+  const loading = document.createElement("div");
+  loading.className = "message bot-message";
+  loading.innerHTML = `<div class="message-avatar">✦</div><div class="message-content"><div class="message-name">Acme Assistant <small>retrieving evidence</small></div><p>Searching the workspace and checking the evidence...</p></div>`;
+  $("#chat-messages").appendChild(loading);
+  $("#chat-messages").scrollTop = $("#chat-messages").scrollHeight;
   const traceId = globalThis.crypto?.randomUUID?.() || `kb_${Date.now().toString(36)}`;
   let answer = answerFor(clean);
   answer.traceId = traceId;
@@ -304,20 +309,15 @@ async function handleQuestion(question) {
   }
   state.messages.push({ role: "user", text: clean, meta: "just now" });
   saveState();
-  const loading = document.createElement("div");
-  loading.className = "message bot-message";
-  loading.innerHTML = `<div class="message-avatar">✦</div><div class="message-content"><div class="message-name">Acme Assistant <small>retrieving evidence</small></div><p>Searching the workspace and checking the evidence...</p></div>`;
-  $("#chat-messages").appendChild(loading);
-  $("#chat-messages").scrollTop = $("#chat-messages").scrollHeight;
+  loading.remove();
   setTimeout(() => {
-    loading.remove();
     const meta = answer.abstained ? "abstained" : "grounded answer";
     renderMessage("bot", answer.text, meta);
     state.messages.push({ role: "bot", text: answer.text, meta });
     saveState();
     updateTrace(answer);
     showToast(answer.abstained ? "Trace saved · insufficient evidence" : "Trace saved · answer grounded");
-  }, 720);
+  }, 160);
 }
 
 function setProfile(profile, notify = true, persist = true) {

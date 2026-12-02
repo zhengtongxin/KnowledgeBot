@@ -56,5 +56,6 @@ assert.ok(app.includes("retrievalTrace.retainedEvidence"), "Missing live retriev
 assert.ok(api.includes("traceId"), "Missing server trace ID");
 assert.ok(api.includes("wantsReport"), "Missing report-mode retrieval");
 assert.ok(app.includes('className = "trace-id"'), "Missing trace ID rendering");
+assert.ok(app.indexOf("retrieving evidence") < app.indexOf('fetch("/api/retrieve"'), "Loading state must render before retrieval");
 
 console.log(`Smoke checks passed: ${requiredRoutes.length} routes, 5 interactive systems, responsive layout.`);
