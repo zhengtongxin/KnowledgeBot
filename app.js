@@ -1313,15 +1313,24 @@ async function handleQuestion(question) {
     ? state.sources.filter((source) => activeBot.sourceIds.includes(source.id))
     : state.sources;
   const conversationQuestions = state.messages.filter((message) => message.role === "user").slice(-2).map((message) => message.text);
-  const localRetrievalQuestion = [...conversationQuestions, clean].join("\n");
-  let answer = answerFor(localRetrievalQuestion, scopedSources);
+  // Answer this question on its own; fall back to earlier turns only for a
+  // follow-up that cannot be answered alone (mirrors api/retrieve.js).
+  const localAnswer = () => {
+    const standalone = answerFor(clean, scopedSources);
+    const followUpCue = /^\s*(and|also|but|so|then|what about|how about)\b|\b(he|him|his|she|hers|they|them|their|theirs|it|its|that|those|these|there|same)\b/i;
+    const isFollowUp = clean.split(/\s+/).length <= 3 || followUpCue.test(clean);
+    if (!standalone.abstained || !conversationQuestions.length || !isFollowUp) return standalone;
+    const followUp = answerFor([...conversationQuestions, clean].join("\n"), scopedSources);
+    return followUp.abstained ? standalone : followUp;
+  };
+  let answer = localAnswer();
   answer.traceId = traceId;
   const searchableSources = scopedSources.filter((source) => source.content).slice(0, 25);
   if (state.settings.serverRetrieval !== false && searchableSources.length) {
     try {
       answer = await requestServerAnswer(clean, traceId, 12000, scopedSources, state.messages);
     } catch {
-      answer = answerFor(localRetrievalQuestion, scopedSources);
+      answer = localAnswer();
       answer.traceId = traceId;
       answer.retrievalMode = "local fallback";
     }

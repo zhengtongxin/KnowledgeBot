@@ -91,4 +91,5 @@ node tests/smoke.mjs
 node tests/retrieval-eval.mjs
 node tests/generic-entities.test.mjs
 node tests/request-guard.test.mjs
+node tests/conversation-generation.test.mjs
 ```

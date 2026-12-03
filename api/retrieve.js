@@ -361,14 +361,18 @@ function retrieveEvidence(question, sources, options = {}) {
   const normalizedQuestion = question.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const seenSentences = new Set();
   let duplicatesSuppressed = 0;
+  // Search terms may include earlier turns (for follow-ups), but what the user
+  // is asking right now - intent and named entities - comes from this turn only.
+  const intentQuestion = typeof options.intentQuestion === "string" && options.intentQuestion ? options.intentQuestion : question;
   const knownEntities = corpusEntities(sources);
-  const entities = focusEntities(questionEntities(question, knownEntities), knownEntities);
+  const entities = focusEntities(questionEntities(intentQuestion, knownEntities), knownEntities);
 
   for (const source of sources) {
     if (!source || typeof source.content !== "string") continue;
     const sourceName = String(source.name || "Untitled source").slice(0, 160);
     const provenanceWeight = sourceWeight(source);
-    for (const sentence of sentencesFor(source.content)) {
+    const sourceSentences = sentencesFor(source.content);
+    for (const [position, sentence] of sourceSentences.entries()) {
       const signature = `${sourceName.toLowerCase()}:${sentence.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()}`;
       if (seenSentences.has(signature)) {
         duplicatesSuppressed += 1;
@@ -396,7 +400,7 @@ function retrieveEvidence(question, sources, options = {}) {
       rawScore += vectorScore * 2.2 * (0.35 + queryCoverage * 0.65);
       rawScore *= provenanceWeight;
       const score = rawScore / Math.pow(Math.max(tokens.length, 8), 0.35);
-      if (rawScore > 0) candidates.push({ sentence, sourceName, score, rawScore, provenanceWeight, queryCoverage, vectorScore });
+      if (rawScore > 0) candidates.push({ sentence, sourceName, score, rawScore, provenanceWeight, queryCoverage, vectorScore, position, sourceSentences });
     }
   }
 
@@ -408,19 +412,39 @@ function retrieveEvidence(question, sources, options = {}) {
   const evidence = thresholdEvidence.length ? thresholdEvidence : vectorFallback;
   const best = evidence[0] || null;
   const weak = !best;
-  const wantsReport = /\b(summar(y|ize)|report|overview|compare|analysis)\b/i.test(question);
-  const wantsSynthesis = wantsReport || /\b(who is|tell me about|background|experience|career|current|now|today|job|working|role|position|what did .* (build|do|achieve|study)|what .* (build|achieve|study)|what roles|what technologies|what tools|how did)\b/i.test(question);
+  const wantsReport = /\b(summar(y|ize)|report|overview|compare|analysis)\b/i.test(intentQuestion);
+  const wantsSynthesis = wantsReport || /\b(who is|tell me about|background|experience|career|current|now|today|job|working|role|position|what did .* (build|do|achieve|study)|what .* (build|achieve|study)|what roles|what technologies|what tools|how did)\b/i.test(intentQuestion);
   const synthesisPool = candidates.slice(0, Math.max(topK, 12)).filter((item) => item.rawScore >= threshold * 0.5);
   const answerEvidence = dedupeAnswerEvidence(
     selectAnswerEvidence(wantsSynthesis ? synthesisPool : evidence, {
       synthesis: wantsSynthesis,
       report: wantsReport,
       entities,
-      question,
+      question: intentQuestion,
       knownEntities
     })
   );
   const answerLead = answerEvidence[0] || best;
+  // The model sees more than the sentences picked for the extractive answer:
+  // the best-ranked passages, each with its neighbouring sentences, so it can
+  // combine a rule with its exception ("under 200 SGD ... 200 SGD or more ...").
+  // Precision keeps only threshold evidence; Recall lets the model judge any match.
+  const contextFloor = { recall: 0, balanced: threshold * 0.4, precision: threshold }[profile];
+  const contextPool = [...answerEvidence, ...candidates.filter((item) => item.rawScore >= contextFloor)];
+  const contextEvidence = [];
+  const coveredSentences = new Set();
+  for (const item of contextPool) {
+    if (contextEvidence.length >= 6) break;
+    if (coveredSentences.has(`${item.sourceName}:${item.position}`)) continue;
+    const start = Math.max(0, item.position - 1);
+    const end = Math.min(item.sourceSentences.length, item.position + 2);
+    for (let index = start; index < end; index += 1) coveredSentences.add(`${item.sourceName}:${index}`);
+    contextEvidence.push({
+      sourceName: item.sourceName,
+      sentence: item.sentence,
+      passage: item.sourceSentences.slice(start, end).join(" ")
+    });
+  }
   const answer = weak
     ? "I do not have enough high-confidence evidence to answer that reliably under the selected retrieval profile."
     : answerEvidence.length > 1
@@ -438,6 +462,7 @@ function retrieveEvidence(question, sources, options = {}) {
     chunks: `${answerEvidence.length} chunk${answerEvidence.length === 1 ? "" : "s"}`,
     evidenceSource: answerLead?.sourceName,
     evidence: answerEvidence.map((item) => ({ sentence: item.sentence, sourceName: item.sourceName })),
+    contextEvidence,
     abstained: weak,
     trace: {
       profile,
@@ -470,6 +495,58 @@ function retrieveEvidence(question, sources, options = {}) {
   };
 }
 
+// "And when do they renew?", "what about Unilever?", "why?" lean on earlier
+// turns; a full question that merely matches weakly does not.
+const FOLLOW_UP = /^\s*(and|also|but|so|then|what about|how about)\b|\b(he|him|his|she|hers|they|them|their|theirs|it|its|that|those|these|there|same)\b/i;
+
+function looksLikeFollowUp(question) {
+  const words = String(question || "").trim().split(/\s+/).filter(Boolean);
+  return words.length <= 3 || FOLLOW_UP.test(question);
+}
+
+// The model decides whether the passages actually answer the question, so its
+// verdict - not the retrieval score alone - sets abstention and confidence.
+function applyGeneratedAnswer(result, generated, contextEvidence) {
+  const { text, insufficient } = parseGeneratedAnswer(generated.text);
+  const retrievalWeak = result.abstained;
+  result.answer = text;
+  result.trace.generation = {
+    mode: "gpt-oss",
+    model: generated.model,
+    usage: generated.usage,
+    contextPassages: contextEvidence.length,
+    verdict: insufficient ? "insufficient-evidence" : retrievalWeak ? "answered-from-weak-retrieval" : "answered"
+  };
+  if (insufficient) {
+    result.abstained = true;
+    result.confidence = `${Math.min(Number.parseInt(result.confidence, 10) || 45, 45)}%`;
+    return;
+  }
+  if (retrievalWeak) {
+    // Grounded in real passages but below the retrieval threshold: answer, and
+    // keep confidence under the review-queue line so a human checks it.
+    result.abstained = false;
+    result.confidence = "68%";
+    result.evidence = contextEvidence.slice(0, 3).map((item) => ({ sentence: item.sentence, sourceName: item.sourceName }));
+    result.evidenceSource = result.evidence[0]?.sourceName;
+    const sourceCount = new Set(result.evidence.map((item) => item.sourceName)).size;
+    result.sources = `${sourceCount} ${sourceCount === 1 ? "source" : "sources"}`;
+    result.chunks = `${result.evidence.length} chunk${result.evidence.length === 1 ? "" : "s"}`;
+  }
+}
+
+const INSUFFICIENT_MARKER = /^\s*INSUFFICIENT_EVIDENCE\s*:?\s*/i;
+const INSUFFICIENT_PHRASES = /\b(evidence|sources?|passages?|information provided|provided (evidence|information))\b[^.]*\b(does not|doesn't|do not|don't)\b[^.]*\b(contain|include|mention|say|cover|answer)|\b(don't|do not|cannot|can't) (have|find)\b[^.]*\b(evidence|information)\b/i;
+
+function parseGeneratedAnswer(raw) {
+  const value = String(raw || "").trim();
+  if (INSUFFICIENT_MARKER.test(value)) {
+    const reason = value.replace(INSUFFICIENT_MARKER, "").trim();
+    return { text: reason || "The connected sources do not contain enough evidence to answer that.", insufficient: true };
+  }
+  return { text: value, insufficient: INSUFFICIENT_PHRASES.test(value) && value.length < 400 };
+}
+
 async function handler(request, response) {
   if (request.method !== "POST") {
     response.setHeader("Allow", "POST");
@@ -496,8 +573,10 @@ async function handler(request, response) {
       text: policyMode === "enforce" ? redacted.value : rawText
     };
   }).filter((message) => message.text);
-  const priorQuestions = sanitizedMessages.filter((message) => message.role === "user").slice(-2).map((message) => message.text);
-  const retrievalQuestion = [...priorQuestions, question].join("\n");
+  const userTurns = sanitizedMessages.filter((message) => message.role === "user").map((message) => message.text);
+  // The client usually includes the current question as the last message.
+  if (userTurns.length && userTurns[userTurns.length - 1].trim() === question) userTurns.pop();
+  const priorQuestions = userTurns.slice(-2);
   const sanitizedSources = sources.map((source) => {
     const rawContent = typeof source.content === "string" ? source.content.slice(0, 200000) : "";
     const redacted = piiRedaction ? redactSensitive(rawContent) : { value: rawContent, redactions: 0 };
@@ -527,7 +606,7 @@ async function handler(request, response) {
   if (body.policy?.useVectors !== false && (embeddingConfigured || queryEmbedding)) {
     try {
       const missingSources = sanitizedSources.filter((source) => !Array.isArray(source.embedding));
-      const inputs = queryEmbedding ? missingSources.map((source) => source.content) : [retrievalQuestion, ...missingSources.map((source) => source.content)];
+      const inputs = queryEmbedding ? missingSources.map((source) => source.content) : [question, ...missingSources.map((source) => source.content)];
       const vectors = await embedBatchWithOpenSource(inputs, embeddingModel);
       if (vectors) {
         let vectorIndex = 0;
@@ -542,35 +621,47 @@ async function handler(request, response) {
       embeddingError = error.message || "Embedding unavailable";
     }
   }
-  const result = retrieveEvidence(retrievalQuestion, retrievalSources, {
-    ...body,
-    queryEmbedding,
-    embeddingModel
-  });
+  const retrievalOptions = { ...body, queryEmbedding, embeddingModel, intentQuestion: question };
+  // Answer the current question on its own first. Earlier turns are added only
+  // when that fails, which is what a real follow-up ("when did they start?")
+  // looks like; otherwise they would steer an unrelated new question.
+  let result = retrieveEvidence(question, retrievalSources, retrievalOptions);
+  let usedHistory = false;
+  if (result.abstained && priorQuestions.length && looksLikeFollowUp(question)) {
+    const followUp = retrieveEvidence([...priorQuestions, question].join("\n"), retrievalSources, retrievalOptions);
+    if (!followUp.abstained) {
+      result = followUp;
+      usedHistory = true;
+    }
+  }
   result.trace.vector.configured = embeddingConfigured;
   if (embeddingError) result.trace.vector.error = embeddingError;
-  if (body.policy?.useGptOss !== false) {
+  const contextEvidence = result.contextEvidence || [];
+  delete result.contextEvidence;
+  if (body.policy?.useGptOss !== false && contextEvidence.length) {
     try {
       const generated = await generateWithGptOss({
         question,
-        evidence: result.evidence || [],
+        evidence: contextEvidence,
         trace: result.trace,
         messages: sanitizedMessages
       });
       if (generated?.text) {
-        result.answer = generated.text;
-        result.trace.generation = { mode: "gpt-oss", model: generated.model, usage: generated.usage };
+        applyGeneratedAnswer(result, generated, contextEvidence);
       } else {
         result.trace.generation = { mode: "deterministic-fallback", reason: "GPT-OSS not configured" };
       }
     } catch {
       result.trace.generation = { mode: "deterministic-fallback", reason: "GPT-OSS unavailable" };
     }
+  } else if (body.policy?.useGptOss !== false) {
+    result.trace.generation = { mode: "skipped", reason: "No candidate evidence" };
   }
   result.trace.policy = { mode: policyMode, piiRedaction, redactions };
   result.trace.context = {
     messages: sanitizedMessages.length,
-    priorQuestions: priorQuestions.length
+    priorQuestions: priorQuestions.length,
+    usedHistory
   };
   result.trace.provenance = {
     sources: sanitizedSources.map((source) => ({
@@ -589,3 +680,5 @@ async function handler(request, response) {
 module.exports = handler;
 module.exports.retrieveEvidence = retrieveEvidence;
 module.exports.corpusEntities = corpusEntities;
+module.exports.parseGeneratedAnswer = parseGeneratedAnswer;
+module.exports.looksLikeFollowUp = looksLikeFollowUp;
