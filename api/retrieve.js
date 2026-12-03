@@ -1,4 +1,5 @@
 const { DEFAULT_EMBEDDING_MODEL, embedBatchWithOpenSource, generateWithGptOss } = require("../lib/model-provider");
+const { guardRequest } = require("../lib/request-guard");
 
 const STOP_WORDS = new Set([
   "about", "after", "again", "also", "and", "are", "because", "been", "before",
@@ -42,21 +43,6 @@ const CONCEPT_LOOKUP = Object.entries(CONCEPT_VARIANTS).reduce((lookup, [canonic
   });
   return lookup;
 }, {});
-const ENTITY_VARIANTS = {
-  ocbc: ["ocbc"],
-  xiaomi: ["xiaomi"],
-  avibe: ["avibe"],
-  nucon: ["nucon"],
-  nus: ["nus", "national university of singapore"],
-  unilever: ["unilever"],
-  yonsei: ["yonsei"],
-  raffles: ["raffles"],
-  jd: ["jd.com", "jd"],
-  oral: ["oral"],
-  maxillofacial: ["maxillofacial"],
-  practice: ["practice"],
-  cypress: ["cypress"]
-};
 
 function canonicalConcept(term) {
   return CONCEPT_LOOKUP[term] || term;
@@ -162,49 +148,162 @@ function cosineSimilarity(left, right) {
   return leftNorm && rightNorm ? dot / (Math.sqrt(leftNorm) * Math.sqrt(rightNorm)) : 0;
 }
 
-function entityBonus(questionTerms, sentence) {
-  return Object.keys(ENTITY_VARIANTS).reduce((bonus, entity) => bonus + (questionTerms.includes(entity) && matchesEntity(entity, sentence) ? 1.5 : 0), 0);
+// Named entities (companies, products, schools, people) are learned from the
+// corpus instead of being hardcoded: a token is an entity when it is almost
+// always written capitalized mid-sentence, and it is discriminative only when it
+// appears in a minority of sentences (a subject named everywhere is not).
+const CALENDAR_WORDS = new Set([
+  "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
+  "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "present"
+]);
+
+// "National University of Singapore" -> "nus", so an acronym in a question
+// finds the spelled-out name in the corpus (and vice versa).
+const NAME_PHRASE = /[A-Z][A-Za-z]+(?:\s+(?:(?:of|and|for|the|&)\s+)?[A-Z][A-Za-z]+)+/g;
+
+function collectAcronyms(sentence, aliases, aliasSentences) {
+  const seen = new Set();
+  for (const phrase of sentence.match(NAME_PHRASE) || []) {
+    const words = phrase.split(/\s+/).filter((word) => /^[A-Z]/.test(word));
+    if (words.length < 3 || words.length > 6) continue;
+    const acronym = words.map((word) => word[0]).join("").toLowerCase();
+    if (!aliases.has(acronym)) aliases.set(acronym, new Set());
+    aliases.get(acronym).add(phrase.toLowerCase());
+    if (!seen.has(acronym)) {
+      aliasSentences.set(acronym, (aliasSentences.get(acronym) || 0) + 1);
+      seen.add(acronym);
+    }
+  }
 }
 
-function requestedEntities(questionTerms) {
-  return Object.keys(ENTITY_VARIANTS)
-    .filter((entity) => questionTerms.includes(entity));
+function corpusEntities(sources) {
+  const stats = new Map();
+  const aliases = new Map();
+  const aliasSentences = new Map();
+  let sentenceCount = 0;
+  for (const source of sources) {
+    if (!source || typeof source.content !== "string") continue;
+    for (const sentence of sentencesFor(source.content)) {
+      sentenceCount += 1;
+      collectAcronyms(sentence, aliases, aliasSentences);
+      const seen = new Set();
+      sentence.split(/[^A-Za-z0-9]+/).filter(Boolean).forEach((token, index) => {
+        const key = token.toLowerCase();
+        if (key.length < 2 || /^\d+$/.test(key) || STOP_WORDS.has(key) || CALENDAR_WORDS.has(key)) return;
+        const entry = stats.get(key) || { total: 0, capitalized: 0, sentences: 0 };
+        // Sentence-initial capitals say nothing about whether a word is a name.
+        if (index > 0) {
+          entry.total += 1;
+          if (/^[A-Z]/.test(token)) entry.capitalized += 1;
+        }
+        if (!seen.has(key)) {
+          entry.sentences += 1;
+          seen.add(key);
+        }
+        stats.set(key, entry);
+      });
+    }
+  }
+  const maxSentences = Math.max(2, sentenceCount * 0.3);
+  // Map of entity -> number of sentences mentioning it (its centrality).
+  const entities = new Map();
+  stats.forEach((entry, key) => {
+    if (entry.capitalized && entry.capitalized / entry.total >= 0.8 && entry.sentences <= maxSentences) entities.set(key, entry.sentences);
+  });
+  aliasSentences.forEach((count, acronym) => {
+    if (!STOP_WORDS.has(acronym)) entities.set(acronym, (entities.get(acronym) || 0) + count);
+  });
+  entities.sentenceCount = sentenceCount;
+  entities.aliases = aliases;
+  return entities;
 }
 
-function matchesEntity(entity, value) {
-  const normalized = String(value || "").toLowerCase();
-  return (ENTITY_VARIANTS[entity] || [entity]).some((variant) => normalized.includes(variant));
+// When a question names several entities, the rarest one is the real target
+// ("what did <person> do at <company>" is about the company).
+function focusEntities(entities, knownEntities) {
+  if (entities.length < 2) return entities;
+  const rarest = Math.min(...entities.map((entity) => knownEntities.get(entity) || Infinity));
+  return entities.filter((entity) => (knownEntities.get(entity) || Infinity) <= rarest * 2);
+}
+
+function questionEntities(question, entities) {
+  return [...new Set(String(question || "").toLowerCase().split(/[^a-z0-9]+/).filter((token) => entities.has(token)))];
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function matchesEntity(entity, value, aliases) {
+  const text = String(value || "");
+  if (new RegExp(`\\b${escapeRegExp(entity)}\\b`, "i").test(text)) return true;
+  const phrases = aliases?.get(entity);
+  if (!phrases) return false;
+  const lower = text.toLowerCase();
+  return [...phrases].some((phrase) => lower.includes(phrase));
+}
+
+function entityBonus(entities, sentence, aliases) {
+  return entities.reduce((bonus, entity) => bonus + (matchesEntity(entity, sentence, aliases) ? 1.5 : 0), 0);
+}
+
+const INSTRUCTION_HEADING = /^(response|answer|answering|assistant|bot|chatbot)\s+(policy|policies|instructions|rules|guidelines)$/i;
+
+// A bare heading: short, no sentence punctuation, no numbers. Headings label
+// sections; they are not facts and should never be cited as evidence.
+function isHeading(line) {
+  return !/[.!?:;]$/.test(line) && !/\d/.test(line) && line.split(/\s+/).length <= 6;
 }
 
 function sentencesFor(content) {
-  return String(content || "")
-    .split(/\n+/)
-    .flatMap((line) => line.replace(/^\s*[-•]\s*/, "").split(/(?<=[.!?])\s+/))
-    .map((sentence) => sentence.trim())
-    .filter((sentence) => Boolean(sentence) && !/^(earlier experience|experience|education|certifications|skills|identity|summary|projects|activities|tongxin.*profile summary|treat this profile)\b/i.test(sentence));
+  const sentences = [];
+  let inInstructionSection = false;
+  for (const rawLine of String(content || "").split(/\n+/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const isBullet = /^\s*[-•]/.test(rawLine);
+    if (!isBullet && isHeading(line)) {
+      // Sections that instruct the assistant are configuration, not knowledge.
+      inInstructionSection = INSTRUCTION_HEADING.test(line);
+      continue;
+    }
+    if (inInstructionSection) continue;
+    line.replace(/^[-•]\s*/, "").split(/(?<=[.!?])\s+/)
+      .map((sentence) => sentence.trim())
+      .filter(Boolean)
+      .forEach((sentence) => sentences.push(sentence));
+  }
+  return sentences;
 }
 
-function selectAnswerEvidence(pool, { synthesis, report, entities, question }) {
+function selectAnswerEvidence(pool, { synthesis, report, entities, question, knownEntities = new Map() }) {
   if (!synthesis) return pool.slice(0, 1);
   const scoped = entities.length
-    ? pool.filter((item) => entities.some((entity) => matchesEntity(entity, item.sentence) || matchesEntity(entity, item.sourceName)))
+    ? pool.filter((item) => entities.some((entity) => matchesEntity(entity, item.sentence, knownEntities.aliases) || matchesEntity(entity, item.sourceName, knownEntities.aliases)))
     : pool;
   const normalizedQuestion = String(question || "").toLowerCase();
   const currentRoleIntent = /\b(current|now|today|present|working as|working in|job|role|position)\b/i.test(normalizedQuestion);
   const buildIntent = /\bwhat did .* (build|built)|what .* (build|built)\b/i.test(normalizedQuestion);
   if (currentRoleIntent) {
-    const currentEvidence = scoped.filter((item) => /\b(current|present|xiaomi|platform & ai automation|november 2025)\b/i.test(item.sentence));
+    const currentEvidence = scoped.filter((item) => /\b(current|currently|present|now|today)\b/i.test(item.sentence));
     if (currentEvidence.length) return currentEvidence.slice(0, 2);
   }
   if (buildIntent) {
-    const buildEvidence = scoped.filter((item) => /\b(built|builds|owns|avibe|created|developed|founded)\b/i.test(item.sentence));
+    const buildEvidence = scoped.filter((item) => /\b(built|builds|owns|created|developed|founded|launched|designed)\b/i.test(item.sentence));
     if (buildEvidence.length) return buildEvidence.slice(0, 2);
   }
   if (report) {
+    // Diversify a summary: take sentences in rank order, but skip one that
+    // repeats a specific entity (an employer, product, school) already covered.
+    const specificLimit = Math.max(2, (knownEntities.sentenceCount || 0) * 0.1);
+    const specificEntities = [...knownEntities.entries()].filter(([, count]) => count <= specificLimit).map(([entity]) => entity);
     const selected = [];
-    for (const entity of ["xiaomi", "ocbc", "nucon", "jd", "unilever", "raffles", "yonsei", "cypress", "oral", "practice"]) {
-      const item = scoped.find((candidate) => matchesEntity(entity, candidate.sentence) && !selected.includes(candidate));
-      if (item) selected.push(item);
+    const covered = new Set();
+    for (const candidate of scoped) {
+      const mentioned = specificEntities.filter((entity) => matchesEntity(entity, candidate.sentence, knownEntities.aliases));
+      if (!mentioned.length || mentioned.some((entity) => covered.has(entity))) continue;
+      mentioned.forEach((entity) => covered.add(entity));
+      selected.push(candidate);
       if (selected.length >= 5) break;
     }
     if (selected.length) {
@@ -262,6 +361,8 @@ function retrieveEvidence(question, sources, options = {}) {
   const normalizedQuestion = question.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const seenSentences = new Set();
   let duplicatesSuppressed = 0;
+  const knownEntities = corpusEntities(sources);
+  const entities = focusEntities(questionEntities(question, knownEntities), knownEntities);
 
   for (const source of sources) {
     if (!source || typeof source.content !== "string") continue;
@@ -289,7 +390,7 @@ function retrieveEvidence(question, sources, options = {}) {
       }
       rawScore += phraseBonus(normalizedQuestion, sentence);
       if (sourceName.toLowerCase().includes(normalizedQuestion)) rawScore += 1;
-      rawScore += entityBonus(terms, sentence);
+      rawScore += entityBonus(entities, sentence, knownEntities.aliases);
       const vectorScore = cosineSimilarity(options.queryEmbedding, source.embedding);
       const queryCoverage = matchedTermCount / Math.max(terms.length, 1);
       rawScore += vectorScore * 2.2 * (0.35 + queryCoverage * 0.65);
@@ -309,14 +410,14 @@ function retrieveEvidence(question, sources, options = {}) {
   const weak = !best;
   const wantsReport = /\b(summar(y|ize)|report|overview|compare|analysis)\b/i.test(question);
   const wantsSynthesis = wantsReport || /\b(who is|tell me about|background|experience|career|current|now|today|job|working|role|position|what did .* (build|do|achieve|study)|what .* (build|achieve|study)|what roles|what technologies|what tools|how did)\b/i.test(question);
-  const entities = requestedEntities(terms);
   const synthesisPool = candidates.slice(0, Math.max(topK, 12)).filter((item) => item.rawScore >= threshold * 0.5);
   const answerEvidence = dedupeAnswerEvidence(
     selectAnswerEvidence(wantsSynthesis ? synthesisPool : evidence, {
       synthesis: wantsSynthesis,
       report: wantsReport,
       entities,
-      question
+      question,
+      knownEntities
     })
   );
   const answerLead = answerEvidence[0] || best;
@@ -374,6 +475,7 @@ async function handler(request, response) {
     response.setHeader("Allow", "POST");
     return response.status(405).json({ error: "Method not allowed" });
   }
+  if (!guardRequest(request, response, { route: "retrieve", limitPerMinute: 20 })) return;
 
   const body = request.body || {};
   const question = typeof body.question === "string" ? body.question.trim().slice(0, 2000) : "";
@@ -413,7 +515,8 @@ async function handler(request, response) {
     };
   });
   const startedAt = Date.now();
-  const embeddingModel = body.embeddingModel || process.env.EMBEDDING_MODEL || DEFAULT_EMBEDDING_MODEL;
+  // The model is server-controlled; clients cannot pick a pricier one.
+  const embeddingModel = process.env.EMBEDDING_MODEL || DEFAULT_EMBEDDING_MODEL;
   const embeddingConfigured = Boolean(
     process.env.EMBEDDING_API_URL &&
     (process.env.EMBEDDING_API_KEY || process.env.AI_GATEWAY_API_KEY)
@@ -485,3 +588,4 @@ async function handler(request, response) {
 
 module.exports = handler;
 module.exports.retrieveEvidence = retrieveEvidence;
+module.exports.corpusEntities = corpusEntities;

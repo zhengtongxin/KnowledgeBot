@@ -54,6 +54,16 @@ The production adapter is designed around open-weight GPT-OSS generation and an 
 - `EMBEDDING_MODEL` (recommended: `alibaba/qwen3-embedding-8b`, an open-weights model with Nebius and DeepInfra routing through Vercel AI Gateway)
 - `EMBEDDING_PROVIDER_ORDER` (recommended: `nebius,deepinfra`)
 
+## API protection
+
+`/api/retrieve`, `/api/generate` and `/api/embed` can spend model credits, so they share a guard in `lib/request-guard.js`:
+
+- Browser requests from other origins get `403`. Allowed origins default to the production domain, this project's Vercel previews and `localhost:4173`; override with `ALLOWED_ORIGINS` (comma-separated) and disable previews with `ALLOW_VERCEL_PREVIEWS=false`.
+- Each client IP is rate limited per route (retrieve 20/min, generate 10/min, embed 30/min; override all with `RATE_LIMIT_PER_MINUTE`), returning `429` with `Retry-After`.
+- The embedding model is chosen by the server only; clients cannot request a different model.
+
+The limiter is in memory, so it is per function instance. For a hard ceiling, also set a spend limit on the AI Gateway and a Vercel Firewall rate-limit rule.
+
 When `AI_GATEWAY_API_KEY` is absent, the site keeps the deterministic retrieval composer as a safe fallback. When embedding configuration is available, `api/retrieve.js` batches and caches source embeddings, then blends cosine similarity with lexical and provenance scoring.
 
 ## Verification
@@ -79,4 +89,6 @@ node tests/api-retrieve.test.mjs
 node tests/profile-retrieval.test.mjs
 node tests/smoke.mjs
 node tests/retrieval-eval.mjs
+node tests/generic-entities.test.mjs
+node tests/request-guard.test.mjs
 ```

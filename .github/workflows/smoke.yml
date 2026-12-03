@@ -15,7 +15,15 @@ jobs:
       - run: node --check app.js
       - run: node --check api/retrieve.js
       - run: node --check api/health.js
+      - run: node --check api/generate.js
+      - run: node --check api/embed.js
+      - run: node --check lib/request-guard.js
       - run: node tests/smoke.mjs
       - run: node tests/api-retrieve.test.mjs
       - run: node tests/retrieval-eval.mjs
       - run: node tests/model-provider.test.mjs
+      - run: node tests/embedding-retrieve.test.mjs
+      - run: node tests/local-retrieval.test.mjs
+      - run: node tests/profile-retrieval.test.mjs
+      - run: node tests/generic-entities.test.mjs
+      - run: node tests/request-guard.test.mjs

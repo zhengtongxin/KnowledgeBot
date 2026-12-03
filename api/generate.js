@@ -1,10 +1,12 @@
 const { generateWithGptOss } = require("../lib/model-provider");
+const { guardRequest } = require("../lib/request-guard");
 
 async function handler(request, response) {
   if (request.method !== "POST") {
     response.setHeader("Allow", "POST");
     return response.status(405).json({ error: "Method not allowed" });
   }
+  if (!guardRequest(request, response, { route: "generate", limitPerMinute: 10 })) return;
   const body = request.body || {};
   try {
     const result = await generateWithGptOss({

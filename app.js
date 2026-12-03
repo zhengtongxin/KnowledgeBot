@@ -1014,9 +1014,38 @@ const localConceptVariants = {
 };
 const localStopWords = new Set(["what", "which", "who", "how", "why", "when", "where", "is", "are", "was", "were", "did", "does", "do", "done", "tell", "about", "give", "please", "would", "could", "can", "me", "my", "the", "a", "an", "of", "at", "to", "for", "and", "or", "good", "bad", "many"]);
 
+// Entities are learned from the sources (words almost always capitalized
+// mid-sentence), mirroring api/retrieve.js, instead of a hardcoded list.
+function localEntities(sources = state.sources) {
+  const stats = new Map();
+  sources.forEach((source) => {
+    String(source?.content || "").split(/\n+|(?<=[.!?])\s+/).forEach((sentence) => {
+      sentence.replace(/^\s*[-•]\s*/, "").split(/[^A-Za-z0-9]+/).filter(Boolean).forEach((token, index) => {
+        if (index === 0) return;
+        const key = token.toLowerCase();
+        if (key.length < 2 || /^\d+$/.test(key) || localStopWords.has(key)) return;
+        const entry = stats.get(key) || { total: 0, capitalized: 0 };
+        entry.total += 1;
+        if (/^[A-Z]/.test(token)) entry.capitalized += 1;
+        stats.set(key, entry);
+      });
+    });
+  });
+  return new Set([...stats].filter(([, entry]) => entry.capitalized && entry.capitalized / entry.total >= 0.8).map(([key]) => key));
+}
+
+function localQuestionEntities(question, sources = state.sources) {
+  const known = localEntities(sources);
+  return [...new Set(question.toLowerCase().split(/[^a-z0-9]+/).filter((token) => known.has(token)))];
+}
+
+function localMentions(entity, text) {
+  return new RegExp(`\\b${entity.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(String(text || ""));
+}
+
 function findTextEvidenceList(question, sources = state.sources) {
   const terms = question.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2 && !localStopWords.has(term)).map(localStem);
-  const entityTerms = ["ocbc", "xiaomi", "avibe", "nucon", "nus", "unilever", "yonsei", "raffles", "jd"];
+  const entityTerms = localQuestionEntities(question, sources);
   if (!terms.length) return [];
   const matches = [];
   sources.forEach((source) => {
@@ -1033,7 +1062,7 @@ function findTextEvidenceList(question, sources = state.sources) {
         const variants = [term, ...(localConceptVariants[term] || []).map(localStem)];
         return total + (variants.some((variant) => normalizedTokens.has(variant)) ? 1 : 0);
       }, 0)
-        + entityTerms.reduce((bonus, entity) => bonus + (terms.includes(entity) && normalized.includes(entity) ? 1 : 0), 0);
+        + entityTerms.reduce((bonus, entity) => bonus + (localMentions(entity, sentence) ? 1 : 0), 0);
       const score = totalScore;
       if (score > 0) matches.push({ score, sentence, source });
     });
@@ -1069,10 +1098,9 @@ function answerFor(question, sources = state.sources) {
   const evidence = matches[0];
   if (evidence) {
     const wantsSynthesis = /\b(who is|tell me about|background|experience|career|current|now|today|job|working|role|position|what did .* (build|do|achieve)|what .* (build|achieve)|what roles|what technologies|how did)\b/i.test(question);
-    const requestedEntities = ["ocbc", "xiaomi", "avibe", "nucon", "nus", "unilever", "yonsei", "raffles", "jd", "oral", "maxillofacial", "practice", "cypress"]
-      .filter((entity) => question.toLowerCase().includes(entity));
+    const requestedEntities = localQuestionEntities(question, sources);
     const scopedMatches = requestedEntities.length
-      ? matches.filter((item) => requestedEntities.some((entity) => item.sentence.toLowerCase().includes(entity) || item.source.name.toLowerCase().includes(entity)))
+      ? matches.filter((item) => requestedEntities.some((entity) => localMentions(entity, item.sentence) || localMentions(entity, item.source.name)))
       : matches;
     const answerEvidence = dedupeLocalEvidence(
       wantsSynthesis ? (scopedMatches.length ? scopedMatches : matches).slice(0, 3) : [evidence]
