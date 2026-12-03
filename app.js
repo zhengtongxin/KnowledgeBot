@@ -30,8 +30,9 @@ const state = {
   route: "overview",
   profile: "balanced",
   toastTimer: null,
-  sourceCount: 18,
+  sourceCount: 0,
   sources: [],
+  traceLog: [],
   messages: [],
   messagesByBot: {},
   bots: [],
@@ -257,6 +258,8 @@ function saveState() {
     activeBotId: state.activeBotId,
     reviews: state.reviews,
     goldenCases: state.goldenCases,
+    traceLog: state.traceLog,
+    lastEvaluation: state.lastEvaluation || null,
     sourceCount: state.sourceCount,
     settings: state.settings
   };
@@ -354,7 +357,7 @@ function normalizeWorkspaceBackup(imported) {
     reviews,
     goldenCases,
     activeBotId: String(imported.activeBotId || bots[0]?.id || "knowledge-assistant"),
-    sourceCount: Number.isFinite(sourceCount) && sourceCount >= 0 ? Math.floor(sourceCount) : 18 + sources.length,
+    sourceCount: Number.isFinite(sourceCount) && sourceCount >= 0 ? Math.floor(sourceCount) : sources.length,
     settings: {
       topK: [12, 24, 48].includes(Number(settings.topK)) ? Number(settings.topK) : 24,
       rerank: settings.rerank !== false,
@@ -381,7 +384,9 @@ function loadState() {
     state.activeBotId = String(saved.activeBotId || "knowledge-assistant");
     state.reviews = Array.isArray(saved.reviews) ? saved.reviews : [];
     state.goldenCases = Array.isArray(saved.goldenCases) ? saved.goldenCases : [];
-    state.sourceCount = Number(saved.sourceCount) || 18;
+    state.traceLog = Array.isArray(saved.traceLog) ? saved.traceLog.slice(0, 100) : [];
+    state.lastEvaluation = saved.lastEvaluation || null;
+    state.sourceCount = state.sources.length;
     state.settings = { topK: 24, rerank: true, abstain: true, serverRetrieval: true, guardrailMode: "enforce", piiRedaction: true, useGptOss: true, ...(saved.settings || {}) };
   } catch {
     state.profile = "balanced";
@@ -392,7 +397,8 @@ function loadState() {
     state.activeBotId = "knowledge-assistant";
     state.reviews = [];
     state.goldenCases = [];
-    state.sourceCount = 18;
+    state.traceLog = [];
+    state.sourceCount = 0;
     state.settings = { topK: 24, rerank: true, abstain: true, serverRetrieval: true, guardrailMode: "enforce", piiRedaction: true, useGptOss: true };
   }
 }
@@ -469,8 +475,7 @@ function updateFormMetadata() {
 
 function updateDates() {
   const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" }).format(new Date());
-  const label = $(".eval-banner .eyebrow");
-  if (label) label.textContent = `Latest run · ${date}`;
+  state.today = date;
 }
 
 function addFDEPlaybookDocs() {
@@ -514,6 +519,24 @@ function openModal(type = "knowledge", bot = null) {
   $("#modal-title").textContent = bot ? "Tune the answer job." : isBot ? "Describe the job your bot should do." : "Give your answer engine a home.";
   $("#modal-copy").textContent = bot ? "Update the prompt and the bot will be regenerated from your workspace." : isBot ? "We will infer the right retrieval profile, source scope, and response style." : "Start with a name and a few sources. You can add more at any time.";
   $("#modal-input").value = bot?.prompt || (isBot ? "Answer customer questions from our help center and account database." : "Customer knowledge");
+  const inputLabel = $("#modal-input").closest("label");
+  if (inputLabel?.firstChild?.nodeType === Node.TEXT_NODE) inputLabel.firstChild.textContent = isBot ? "What should this assistant do?" : "Knowledge base name";
+  $(".modal-options", backdrop)?.classList.toggle("hidden", isBot);
+  const submitLabel = $("#modal-form button[type='submit']");
+  if (submitLabel) submitLabel.textContent = bot ? "Save changes →" : isBot ? "Generate chatbot →" : "Create knowledge base →";
+  $("#bot-name-field")?.remove();
+  if (isBot) {
+    const nameField = document.createElement("label");
+    nameField.id = "bot-name-field";
+    nameField.textContent = "Name";
+    const nameInput = document.createElement("input");
+    nameInput.id = "modal-bot-name";
+    nameInput.maxLength = 80;
+    nameInput.placeholder = "Leave blank to name it from the description";
+    nameInput.value = bot?.name || "";
+    nameField.appendChild(nameInput);
+    $("#modal-form").insertBefore(nameField, inputLabel);
+  }
   $("#modal-form").dataset.type = type;
   $("#modal-form").dataset.botId = bot?.id || "";
   $("#bot-source-scope")?.remove();
@@ -696,13 +719,14 @@ function addSource(name, type = "PDF", content = "") {
   row.innerHTML = `<div class="source-icon ${escapeHtml(type.toLowerCase())}">${escapeHtml(type)}</div><div><b>${escapeHtml(name)}</b><small>${escapeHtml(source.detail)}</small></div><span class="badge warning">Processing</span><button class="source-delete" data-source-id="${escapeHtml(source.id)}" aria-label="Delete ${escapeHtml(name)}">×</button>`;
   list.prepend(row);
   addSourceContextButton(row, source);
-  $(".count-chip").textContent = state.sourceCount;
+  renderLiveData();
   updateSuggestions();
   renderSourceHealth();
   setTimeout(() => {
     source.status = "Indexed";
     source.detail = wordCount ? `Indexed just now · ${wordCount.toLocaleString()} words · ready to search` : "Indexed just now · ready to search";
     saveState();
+    renderLiveData();
     const badge = $(".badge", row);
     if (badge) {
       badge.textContent = "Indexed";
@@ -714,6 +738,7 @@ function addSource(name, type = "PDF", content = "") {
 
 function renderSources() {
   const list = $("#source-list");
+  list.innerHTML = "";
   if (!state.sources.length) return;
   state.sources.slice().reverse().forEach((source) => {
     const row = document.createElement("div");
@@ -722,7 +747,7 @@ function renderSources() {
     list.prepend(row);
     addSourceContextButton(row, source);
   });
-  $(".count-chip").textContent = state.sourceCount;
+  renderLiveData();
 }
 
 function renderSourceHealth() {
@@ -741,6 +766,10 @@ function renderSourceHealth() {
     panel.className = "panel context-health";
     panel.id = "context-health";
     page.appendChild(panel);
+  }
+  if (!state.sources.length) {
+    panel.innerHTML = `<div class="panel-header"><div><h2>Context health</h2><p>Provenance and data quality are prerequisites for trustworthy retrieval.</p></div><strong class="health-score">—</strong></div><div class="health-foot"><span>Add a source to see its provenance health.</span></div>`;
+    return;
   }
   const contexts = state.sources.map((source) => source.context || {});
   const complete = contexts.filter((context) => context.owner && context.authority && context.classification && context.reviewDate).length;
@@ -809,13 +838,41 @@ function updateSuggestions() {
   const container = $(".suggestions");
   if (!container) return;
   container.querySelectorAll("[data-generated-suggestion]").forEach((button) => button.remove());
-  state.sources.filter((source) => source.content).slice(0, 2).forEach((source) => {
+  const scope = activeBotSources().filter((source) => source.content);
+  suggestedQuestions(scope).forEach((question) => {
     const button = document.createElement("button");
-    button.dataset.question = `Summarize ${source.name}`;
+    button.dataset.question = question;
     button.dataset.generatedSuggestion = "true";
-    button.textContent = `Summarize ${source.name}`;
+    button.textContent = question;
     container.appendChild(button);
   });
+}
+
+function activeBotSources() {
+  const bot = state.bots.find((item) => item.id === state.activeBotId);
+  return Array.isArray(bot?.sourceIds) ? state.sources.filter((source) => bot.sourceIds.includes(source.id)) : state.sources;
+}
+
+const sourceLabel = (source) => String(source.name || "the source").replace(/\.[a-z0-9]{1,5}$/i, "").replace(/[-_]+/g, " ").trim();
+
+// Suggest questions the sources can answer: their section headings first,
+// then a summary of the first source.
+function suggestedQuestions(sources, limit = 3) {
+  const generic = /^(overview|introduction|summary|contents|table of contents|about|notes?|appendix|references)$/i;
+  const questions = [];
+  sources.forEach((source) => {
+    String(source.content || "").split(/\n/).forEach((line) => {
+      const heading = line.match(/^#{2,4}\s+(.{3,60}?)\s*#*$/)?.[1]?.replace(/[*_`]/g, "").trim();
+      if (!heading || generic.test(heading) || /^(response|answer|assistant|bot|chatbot)\b/i.test(heading)) return;
+      const question = `What does ${sourceLabel(source)} say about ${heading.toLowerCase()}?`;
+      if (!questions.includes(question)) questions.push(question);
+    });
+  });
+  const picked = questions.length > limit
+    ? Array.from({ length: limit }, (_, index) => questions[Math.floor(index * questions.length / limit)])
+    : questions;
+  if (picked.length < limit && sources[0]) picked.push(`Summarize ${sourceLabel(sources[0])}`);
+  return picked.slice(0, limit);
 }
 
 function deriveBotName(prompt) {
@@ -826,7 +883,7 @@ function deriveBotName(prompt) {
   return "Custom Knowledge Assistant";
 }
 
-function createGeneratedBot(prompt, existingId = "", sourceIds = null) {
+function createGeneratedBot(prompt, existingId = "", sourceIds = null, name = "") {
   const normalizedPrompt = prompt.toLowerCase();
   const profile = normalizedPrompt.includes("precise") || normalizedPrompt.includes("precision") || normalizedPrompt.includes("accuracy")
     ? "precision"
@@ -836,7 +893,7 @@ function createGeneratedBot(prompt, existingId = "", sourceIds = null) {
   const existingIndex = state.bots.findIndex((bot) => bot.id === existingId);
   const bot = {
     id: existingId || `bot-${Date.now().toString(36)}`,
-    name: deriveBotName(prompt),
+    name: String(name || "").trim().slice(0, 80) || deriveBotName(prompt),
     description: prompt.slice(0, 180),
     prompt: prompt.slice(0, 2000),
     profile,
@@ -862,12 +919,12 @@ function renderGeneratedBots() {
   const grid = $(".bot-grid");
   if (!grid) return;
   $$("[data-generated-bot]", grid).forEach((card) => card.remove());
-  if (!$("[data-public-demo]", grid)) {
-    const demo = document.createElement("article");
+  let demo = $("[data-public-demo]", grid);
+  if (!demo) {
+    demo = document.createElement("article");
     demo.className = "bot-card public-demo";
     demo.dataset.publicDemo = "tongxin-profile";
     demo.innerHTML = `<div class="bot-card-top"><div class="bot-avatar" aria-hidden="true">in</div><span class="badge live">Public demo</span></div><h2>Tongxin Public Profile Assistant</h2><p>A share-safe assistant using Tongxin's LinkedIn URL, verified public GitHub signals, and clear evidence boundaries.</p><div class="bot-card-meta"><span>2 profile sources</span><span>Balanced retrieval</span><span>Isolated workspace</span></div><div class="bot-card-actions"><a class="primary-button compact" href="/?demo=tongxin-profile#chat">Open demo →</a><a class="secondary-button compact" href="/?demo=tongxin-profile&view-source=source-tongxin-public-profile#knowledge">View data</a></div>`;
-    grid.prepend(demo);
   }
   state.bots.forEach((bot) => {
     const card = document.createElement("article");
@@ -898,8 +955,10 @@ function renderGeneratedBots() {
     card.append(top, title, description, meta, actions);
     grid.appendChild(card);
   });
+  // The public demo is an example; the workspace's own assistants come first.
+  grid.appendChild(demo);
   const botCount = $(".nav-item[data-route='chatbots'] em");
-  if (botCount) botCount.textContent = String(3 + state.bots.length);
+  if (botCount) botCount.textContent = String(1 + state.bots.length);
 }
 
 function updateChatBotIdentity(bot) {
@@ -967,8 +1026,159 @@ function renderReviewQueue() {
   });
 }
 
+function recordTrace(question, answer) {
+  const sources = [...new Set((answer.evidence || []).map((item) => item.sourceName).filter(Boolean))];
+  state.traceLog.unshift({
+    id: answer.traceId || `trace-${Date.now().toString(36)}`,
+    question: question.slice(0, 240),
+    profile: state.profile,
+    confidence: String(answer.confidence || "0%"),
+    abstained: Boolean(answer.abstained),
+    latencyMs: Number.isFinite(answer.latencyMs) ? Math.round(answer.latencyMs) : null,
+    mode: answer.retrievalMode || "local",
+    sources: sources.slice(0, 6),
+    at: new Date().toISOString()
+  });
+  state.traceLog = state.traceLog.slice(0, 100);
+}
+
+function traceMetrics(traces = state.traceLog) {
+  const total = traces.length;
+  const answered = traces.filter((trace) => !trace.abstained);
+  const confidences = answered.map((trace) => Number.parseInt(trace.confidence, 10)).filter(Number.isFinite);
+  const latencies = traces.map((trace) => trace.latencyMs).filter(Number.isFinite).sort((a, b) => a - b);
+  return {
+    questions: total,
+    answered: answered.length,
+    abstained: total - answered.length,
+    answeredRate: total ? Math.round((answered.length / total) * 100) : null,
+    averageConfidence: confidences.length ? Math.round(confidences.reduce((sum, value) => sum + value, 0) / confidences.length) : null,
+    medianLatencyMs: latencies.length ? latencies[Math.floor(latencies.length / 2)] : null,
+    pendingReviews: state.reviews.filter((review) => review.status === "pending").length
+  };
+}
+
+function answersBySource(traces = state.traceLog) {
+  const counts = new Map();
+  traces.filter((trace) => !trace.abstained).forEach((trace) => (trace.sources || []).forEach((name) => counts.set(name, (counts.get(name) || 0) + 1)));
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+}
+
+function countSentences(text) {
+  return localSentences(text).length;
+}
+
+const formatLatency = (ms) => Number.isFinite(ms) ? `${Math.max(ms / 1000, 0.1).toFixed(1)}s` : "—";
+const formatPercent = (value) => value === null || value === undefined ? "—" : `${value}%`;
+
+// Every number on Overview, Chatbots, Evaluations and Traces comes from this
+// workspace's real sources and questions.
+function renderLiveData() {
+  const metrics = traceMetrics();
+  const sources = state.sources;
+  state.sourceCount = sources.length;
+  const words = sources.reduce((sum, source) => sum + (String(source.content || "").trim() ? String(source.content).trim().split(/\s+/).length : 0), 0);
+  const sentences = sources.reduce((sum, source) => sum + countSentences(source.content), 0);
+  const sourceCount = $("#source-count");
+  if (sourceCount) sourceCount.textContent = String(sources.length);
+
+  const list = $("#source-list");
+  if (list) {
+    $(".empty-state", list)?.remove();
+    if (!sources.length) list.insertAdjacentHTML("beforeend", `<div class="empty-state">No sources yet. Drop a file above to start building your knowledge base.</div>`);
+  }
+  const progress = $("#ingestion-progress");
+  if (progress) {
+    const indexed = sources.filter((source) => source.status !== "Processing").length;
+    const percent = sources.length ? Math.round((indexed / sources.length) * 100) : 0;
+    progress.innerHTML = `<div><b>Indexing</b><small>${sources.length ? `${indexed} of ${sources.length} sources ready to search` : "No sources yet"}</small></div><span class="progress-label">${percent}%</span><div class="progress-bar"><span style="width:${percent}%"></span></div>`;
+  }
+
+  const stats = $("#overview-stats");
+  if (stats) {
+    const card = (label, icon, value, foot) => `<div class="stat-card"><div class="stat-label">${label} <span class="stat-icon">${icon}</span></div><div class="stat-value">${value}</div><div class="stat-foot">${foot}</div></div>`;
+    stats.innerHTML = [
+      card("Sources", "▦", sources.length.toLocaleString(), sources.length ? `${words.toLocaleString()} words indexed` : "Add a file to begin"),
+      card("Searchable passages", "◫", sentences.toLocaleString(), "Sentences available to retrieval"),
+      card("Questions answered", "◎", formatPercent(metrics.answeredRate), metrics.questions ? `${metrics.answered} of ${metrics.questions} questions` : "No questions yet"),
+      card("Median latency", "◷", formatLatency(metrics.medianLatencyMs), metrics.questions ? `${metrics.pendingReviews} waiting for review` : "Measured per answer")
+    ].join("");
+  }
+  const activity = $("#activity-list");
+  if (activity) {
+    activity.innerHTML = sources.length
+      ? sources.slice(0, 4).map((source) => `<div class="activity-item"><div class="source-icon ${escapeHtml(String(source.type || "TXT").toLowerCase())}">${escapeHtml(source.type || "TXT")}</div><div class="activity-main"><b>${escapeHtml(source.name)}</b><small>${escapeHtml(source.detail || "")}</small></div><span class="badge ${source.status === "Processing" ? "warning" : "success"}">${escapeHtml(source.status || "Indexed")}</span></div>`).join("")
+      : `<div class="empty-state">Nothing indexed yet. Add a source in Knowledge and it will appear here.</div>`;
+  }
+
+  const defaultMeta = $("#default-bot-meta");
+  if (defaultMeta) defaultMeta.innerHTML = `<span>${sources.length} source${sources.length === 1 ? "" : "s"}</span><span>${escapeHtml(state.profile)} retrieval</span><span>${metrics.questions} question${metrics.questions === 1 ? "" : "s"} asked</span>`;
+  const botCount = $(".nav-item[data-route='chatbots'] em");
+  if (botCount) botCount.textContent = String(1 + state.bots.length);
+
+  const rows = $("#trace-rows");
+  if (rows) {
+    const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    rows.innerHTML = state.traceLog.length
+      ? state.traceLog.slice(0, 25).map((trace) => {
+        const confidence = Number.parseInt(trace.confidence, 10) || 0;
+        return `<div class="trace-row"><span><b>${escapeHtml(trace.question)}</b><small>${escapeHtml(dateFormat.format(new Date(trace.at)))} · ${trace.sources.length} source${trace.sources.length === 1 ? "" : "s"} · ${escapeHtml(trace.mode)}</small></span><span class="table-pill">${escapeHtml(trace.profile)}</span><span><b class="${confidence >= 70 ? "good" : "warning"}">${escapeHtml(trace.confidence)}</b></span><span>${formatLatency(trace.latencyMs)}</span><span class="badge ${trace.abstained ? "warning" : "success"}">${trace.abstained ? "Abstained" : "Grounded"}</span><button class="text-button" data-route="chat">Chat →</button></div>`;
+      }).join("")
+      : `<div class="empty-state">No traces yet. Every question you ask in the chat is recorded here with its confidence, latency and sources.</div>`;
+  }
+
+  const setText = (selector, value) => { const element = $(selector); if (element) element.textContent = value; };
+  setText("#eval-eyebrow", metrics.questions ? `From ${metrics.questions} question${metrics.questions === 1 ? "" : "s"}${state.today ? ` · ${state.today}` : ""}` : "From your questions");
+  setText("#eval-title", metrics.questions ? `${metrics.answered} of ${metrics.questions} questions answered.` : "No questions yet.");
+  setText("#eval-copy", metrics.questions ? `${metrics.abstained} abstained for lack of evidence · ${metrics.pendingReviews} waiting for human review.` : "Ask the assistant a few questions; these numbers are computed from real answers.");
+  setText("#eval-score", formatPercent(metrics.answeredRate));
+  setText("#eval-delta", state.lastEvaluation ? `Last suite: ${state.lastEvaluation.passed}/${state.lastEvaluation.total} passed` : "");
+  const metricGrid = $("#eval-metrics");
+  if (metricGrid) {
+    const metric = (label, value, width, hint) => `<div class="metric-card"><div class="metric-top"><span>${label}</span><b>${value}</b></div><div class="metric-bar"><span style="width:${width}%"></span></div><small>${hint}</small></div>`;
+    const abstainRate = metrics.questions ? Math.round((metrics.abstained / metrics.questions) * 100) : null;
+    metricGrid.innerHTML = [
+      metric("Answered", formatPercent(metrics.answeredRate), metrics.answeredRate || 0, "Questions answered from evidence"),
+      metric("Average confidence", formatPercent(metrics.averageConfidence), metrics.averageConfidence || 0, "Across answered questions"),
+      metric("Abstained", formatPercent(abstainRate), abstainRate || 0, "Declined for lack of evidence"),
+      metric("Median latency", formatLatency(metrics.medianLatencyMs), metrics.medianLatencyMs ? Math.min(100, Math.round(metrics.medianLatencyMs / 100)) : 0, "Server round trip per answer")
+    ].join("");
+  }
+  const quality = $("#quality-list");
+  if (quality) {
+    const bySource = answersBySource();
+    quality.innerHTML = bySource.length
+      ? bySource.slice(0, 6).map(([name, count]) => {
+        const share = Math.round((count / Math.max(1, metrics.answered)) * 100);
+        return `<div><span>${escapeHtml(name)}</span><div class="quality-track"><i style="width:${share}%"></i></div><b>${count}</b></div>`;
+      }).join("")
+      : `<div class="empty-state">No answered questions yet.</div>`;
+  }
+  setText("#eval-last-pass", state.lastEvaluation ? `${state.lastEvaluation.passed}/${state.lastEvaluation.total}` : "—");
+  setText("#eval-source-types", String(new Set(sources.map((source) => source.type || "TXT")).size));
+}
+
+// Re-run the golden questions against the local retriever and check each still
+// answers from the expected source.
+function runEvaluation() {
+  if (!state.goldenCases.length) {
+    showToast("No golden questions yet · use “Add to eval” in the review queue");
+    return;
+  }
+  const results = state.goldenCases.map((item) => {
+    const answer = answerFor(item.question, state.sources);
+    const sources = (answer.evidence || []).map((evidence) => evidence.sourceName);
+    return !answer.abstained && (!item.expectedSource || sources.includes(item.expectedSource));
+  });
+  const passed = results.filter(Boolean).length;
+  state.lastEvaluation = { at: new Date().toISOString(), total: results.length, passed };
+  saveState();
+  renderLiveData();
+  showToast(`Evaluation finished · ${passed}/${results.length} passed`);
+}
+
 function renderEvaluationSet() {
-  const count = 128 + state.goldenCases.length;
+  const count = state.goldenCases.length;
   const target = $(".eval-set > div:first-child b");
   if (target) target.textContent = String(count);
 }
@@ -1043,6 +1253,27 @@ function localMentions(entity, text) {
   return new RegExp(`\\b${entity.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(String(text || ""));
 }
 
+// Mirrors sentencesFor() in api/retrieve.js: headings label sections and are
+// never evidence, and sections that instruct the assistant are skipped.
+function localSentences(content) {
+  const instructionHeading = /^(response|answer|answering|assistant|bot|chatbot)\s+(policy|policies|instructions|rules|guidelines)$/i;
+  const sentences = [];
+  let inInstructionSection = false;
+  String(content || "").split(/\n+/).forEach((rawLine) => {
+    const line = rawLine.trim();
+    if (!line) return;
+    const isBullet = /^[-•]/.test(line);
+    const isHeading = /^#{1,6}\s/.test(line) || (!/[.!?:;]$/.test(line) && !/\d/.test(line) && line.split(/\s+/).length <= 6);
+    if (!isBullet && isHeading) {
+      inInstructionSection = instructionHeading.test(line.replace(/^#+\s*/, "").replace(/[*_`#]+/g, "").trim());
+      return;
+    }
+    if (inInstructionSection) return;
+    line.replace(/^[-•]\s*/, "").split(/(?<=[.!?])\s+/).map((sentence) => sentence.trim()).filter(Boolean).forEach((sentence) => sentences.push(sentence));
+  });
+  return sentences;
+}
+
 function findTextEvidenceList(question, sources = state.sources) {
   const terms = question.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2 && !localStopWords.has(term)).map(localStem);
   const entityTerms = localQuestionEntities(question, sources);
@@ -1050,11 +1281,7 @@ function findTextEvidenceList(question, sources = state.sources) {
   const matches = [];
   sources.forEach((source) => {
     if (!source.content) return;
-    const sentences = source.content.split(/\n+/)
-      .flatMap((line) => line.replace(/^\s*[-•]\s*/, "").split(/(?<=[.!?])\s+/))
-      .map((sentence) => sentence.trim())
-      .filter(Boolean);
-    sentences.forEach((sentence) => {
+    localSentences(source.content).forEach((sentence) => {
       const normalized = sentence.toLowerCase();
       const normalizedStems = normalized.split(/[^a-z0-9]+/).filter(Boolean).map(localStem);
       const normalizedTokens = new Set(normalizedStems);
@@ -1170,7 +1397,7 @@ function renderMessage(role, text, meta = "") {
   const messages = $("#chat-messages");
   const message = document.createElement("div");
   message.className = `message ${role === "user" ? "user-message" : "bot-message"}`;
-  message.innerHTML = `<div class="message-avatar">${role === "user" ? "T" : "✦"}</div><div class="message-content"><div class="message-name">${role === "user" ? "You" : escapeHtml(activeBotName())} <small>${meta || "just now"}</small></div><p>${role === "bot" ? renderRichText(text) : escapeHtml(text)}</p></div>`;
+  message.innerHTML = `<div class="message-avatar">${role === "user" ? "Y" : "✦"}</div><div class="message-content"><div class="message-name">${role === "user" ? "You" : escapeHtml(activeBotName())} <small>${meta || "just now"}</small></div><p>${role === "bot" ? renderRichText(text) : escapeHtml(text)}</p></div>`;
   if (role === "bot") {
     const copy = document.createElement("button");
     copy.className = "text-button copy-answer";
@@ -1256,7 +1483,7 @@ function updateTrace(answer) {
   renderTraceEvidence(answer);
 }
 
-async function requestServerAnswer(question, traceId, timeoutMs = 12000, sources = state.sources, messages = state.messages) {
+async function requestServerAnswer(question, traceId, timeoutMs = 28000, sources = state.sources, messages = state.messages) {
   const controller = new AbortController();
   const timeout = new Promise((_, reject) => {
     const timer = setTimeout(() => {
@@ -1328,7 +1555,7 @@ async function handleQuestion(question) {
   const searchableSources = scopedSources.filter((source) => source.content).slice(0, 25);
   if (state.settings.serverRetrieval !== false && searchableSources.length) {
     try {
-      answer = await requestServerAnswer(clean, traceId, 12000, scopedSources, state.messages);
+      answer = await requestServerAnswer(clean, traceId, 28000, scopedSources, state.messages);
     } catch {
       answer = localAnswer();
       answer.traceId = traceId;
@@ -1347,6 +1574,7 @@ async function handleQuestion(question) {
     answer.abstained = true;
   }
   state.messages.push({ role: "user", text: clean, meta: "just now" });
+  recordTrace(clean, answer);
   saveState();
   loading.remove();
   setTimeout(() => {
@@ -1357,6 +1585,7 @@ async function handleQuestion(question) {
     if (queryId === state.querySequence) {
       queueReview(clean, answer);
       updateTrace(answer);
+      renderLiveData();
       showToast(answer.abstained ? "Trace saved · insufficient evidence" : "Trace saved · answer grounded");
       if (submitButton) {
         submitButton.disabled = false;
@@ -1658,14 +1887,10 @@ function exportReport() {
   const report = {
     generatedAt: new Date().toISOString(),
     workspace: state.workspaceName,
-    overallScore: 91.4,
-    metrics: { recall: 88.2, precision: 93.1, correctness: 90.6, groundedness: 91.4 },
-    qualityBySource: {
-      "Help Center / Billing": 96,
-      "Q3 Retention Playbook": 93,
-      "Customer accounts": 91,
-      "Research interviews": 84
-    }
+    ...traceMetrics(),
+    answersBySource: Object.fromEntries(answersBySource()),
+    goldenCases: state.goldenCases.length,
+    lastEvaluation: state.lastEvaluation || null
   };
   downloadFile("knowledgebot-evaluation-report.json", JSON.stringify(report, null, 2), "application/json");
   showToast("Evaluation report downloaded");
@@ -1673,13 +1898,11 @@ function exportReport() {
 
 function exportTraces() {
   const rows = [
-    ["Question", "Profile", "Confidence", "Latency", "Status"],
-    ["What changed in our retention strategy?", "Balanced", "94%", "1.8s", "Grounded"],
-    ["Summarize the latest customer research.", "Recall", "89%", "2.4s", "Grounded"],
-    ["Can we promise a 24-hour response time?", "Precision", "62%", "1.1s", "Abstained"],
-    ["Which segment has the highest expansion?", "Balanced", "92%", "1.6s", "Grounded"]
+    ["Time", "Question", "Profile", "Confidence", "Latency (ms)", "Status", "Retrieval", "Sources"],
+    ...state.traceLog.map((trace) => [trace.at, trace.question, trace.profile, trace.confidence, trace.latencyMs ?? "", trace.abstained ? "Abstained" : "Grounded", trace.mode, (trace.sources || []).join("; ")])
   ];
-  downloadFile("knowledgebot-traces.csv", rows.map((row) => row.map((cell) => `"${cell}"`).join(",")).join("\n"), "text/csv");
+  const cell = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+  downloadFile("knowledgebot-traces.csv", rows.map((row) => row.map(cell).join(",")).join("\n"), "text/csv");
   showToast("Trace export downloaded");
 }
 
@@ -1725,7 +1948,11 @@ function setupInteractions() {
   $(".top-actions .icon-button[title='Search']").addEventListener("click", openSearch);
   $$("[data-action]").forEach((element) => element.addEventListener("click", () => {
     const action = element.dataset.action;
-    if (action === "create-kb") openModal("knowledge");
+    if (action === "create-kb") {
+      // Sources are real files; open the picker instead of creating an empty placeholder source.
+      navigate("knowledge");
+      $("#file-input")?.click();
+    }
     if (action === "create-bot") openModal("bot");
     if (action === "configure-bot") {
       const activeBot = state.bots.find((bot) => bot.id === state.activeBotId);
@@ -1736,7 +1963,7 @@ function setupInteractions() {
     if (action === "export-report") exportReport();
     if (action === "export-traces") exportTraces();
     if (action === "close-modal") closeModal();
-    if (action === "run-evaluation") showToast("Evaluation run queued · 128 questions");
+    if (action === "run-evaluation") runEvaluation();
     if (action === "clear-chat") {
       state.messages = [];
       saveState();
@@ -1776,6 +2003,12 @@ function setupInteractions() {
     showToast(action === "golden" ? "Case added to golden evaluation set" : `Review ${review.status}`);
   });
   $(".bot-grid").addEventListener("click", (event) => {
+    if (event.target.closest("[data-default-bot-chat]")) {
+      switchBotConversation({ id: "knowledge-assistant", name: "Knowledge Assistant", profile: state.profile });
+      updateSuggestions();
+      navigate("chat");
+      return;
+    }
     const chatLink = event.target.closest("[data-bot-chat]");
     const configButton = event.target.closest("[data-bot-config]");
     const botId = chatLink?.dataset.botChat || configButton?.dataset.botConfig;
@@ -1784,6 +2017,7 @@ function setupInteractions() {
     if (chatLink) {
       event.preventDefault();
       switchBotConversation(bot);
+      updateSuggestions();
       navigate("chat");
     }
     if (configButton) openModal("bot", bot);
@@ -1796,7 +2030,7 @@ function setupInteractions() {
     const sourceIds = $$("#bot-source-scope input:checked").map((checkbox) => checkbox.value);
     closeModal();
     if (type === "bot") {
-      const bot = createGeneratedBot(value, botId, sourceIds);
+      const bot = createGeneratedBot(value, botId, sourceIds, $("#modal-bot-name")?.value);
       navigate("chatbots");
       showToast(`${bot.name} ${botId ? "updated" : "generated"} · review the draft`);
     } else {
@@ -1884,7 +2118,7 @@ function setupInteractions() {
     state.sourceCount = Math.max(0, state.sourceCount - 1);
     saveState();
     button.closest(".source-row")?.remove();
-    $(".count-chip").textContent = state.sourceCount;
+    renderLiveData();
     renderSourceHealth();
     showToast(`${source?.name || "Source"} deleted locally`, "Undo", () => {
       if (source) state.sources.splice(Math.max(0, sourceIndex), 0, source);
@@ -1915,6 +2149,7 @@ async function initialize() {
   renderGeneratedBots();
   renderReviewQueue();
   renderEvaluationSet();
+  renderLiveData();
   const activeBot = state.bots.find((bot) => bot.id === state.activeBotId);
   if (activeBot) updateChatBotIdentity(activeBot);
   addChatClearControl();

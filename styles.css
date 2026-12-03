@@ -520,7 +520,7 @@ select:focus-visible {
 .callout p { color: var(--muted); margin: 7px 0 0; line-height: 1.6; font-size: 12px; }
 .modal-backdrop { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 20px; background: rgba(2, 8, 15, .72); backdrop-filter: blur(12px); }
 .modal-backdrop, .search-backdrop, .confirm-backdrop { overscroll-behavior: contain; }
-.modal-backdrop.hidden, .toast.hidden { display: none; }
+.modal-backdrop.hidden, .toast.hidden, .modal-options.hidden { display: none; }
 .modal { width: min(480px, 100%); padding: 27px; border: 1px solid var(--line-strong); border-radius: 19px; background: #102238; box-shadow: var(--shadow); position: relative; }
 .modal-close { position: absolute; top: 15px; right: 15px; border: 0; background: transparent; color: var(--dim); font-size: 23px; }
 .modal h2 { font-size: 25px; letter-spacing: -.05em; margin: 12px 0 8px; }
@@ -635,7 +635,9 @@ select:focus-visible {
 }
 @media (max-width: 780px) {
   .sidebar { width: 56px; min-width: 56px; padding: 16px 6px; }
-  .brand > div:last-child, .workspace-switcher > span:not(.workspace-avatar), .nav-item:not(.active) { display: none; }
+  .brand > div:last-child, .workspace-switcher > span:not(.workspace-avatar), .nav-item em { display: none; }
+  .nav-item { font-size: 0; }
+  .nav-item span { font-size: 15px; }
   .brand { padding: 0 5px 22px; justify-content: center; }
   .workspace-switcher { justify-content: center; padding: 7px; }
   .nav-item { justify-content: center; padding: 12px 5px; }
@@ -814,4 +816,13 @@ kbd {
     animation-iteration-count: 1 !important;
     transition-duration: .01ms !important;
   }
+}
+
+/* Keep the chat composer on screen: compact header, layout sized to the viewport. */
+@media (min-width: 1101px) {
+  #page-chat { padding-top: 20px; }
+  #page-chat .chat-header { margin-bottom: 14px; }
+  #page-chat .chat-header h1 { font-size: 30px; margin: 4px 0 0; }
+  #page-chat .chat-header p { display: none; }
+  #page-chat .chat-layout { height: calc(100vh - 200px); height: calc(100dvh - 200px); min-height: 440px; }
 }

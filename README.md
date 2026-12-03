@@ -53,6 +53,8 @@ The production adapter is designed around open-weight GPT-OSS generation and an 
 - `EMBEDDING_API_KEY`
 - `EMBEDDING_MODEL` (recommended: `alibaba/qwen3-embedding-8b`, an open-weights model with Nebius and DeepInfra routing through Vercel AI Gateway)
 - `EMBEDDING_PROVIDER_ORDER` (recommended: `nebius,deepinfra`)
+- `EMBEDDING_TIMEOUT_MS` (default `4500`): after a cold start, embedding every source can be slow. Past this budget the request answers with lexical retrieval and the embeddings finish in the background to warm the cache.
+- `GENERATION_TIMEOUT_MS` (default `18000`): limit for the GPT-OSS call.
 
 ## API protection
 
@@ -92,4 +94,5 @@ node tests/retrieval-eval.mjs
 node tests/generic-entities.test.mjs
 node tests/request-guard.test.mjs
 node tests/conversation-generation.test.mjs
+node tests/cold-start-pronouns.test.mjs
 ```

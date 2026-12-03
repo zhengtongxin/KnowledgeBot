@@ -1,4 +1,10 @@
-const { DEFAULT_EMBEDDING_MODEL, embedBatchWithOpenSource, generateWithGptOss } = require("../lib/model-provider");
+const {
+  DEFAULT_EMBEDDING_MODEL,
+  embedBatchWithOpenSource,
+  generateWithGptOss,
+  hasUnsupportedGenderedPronouns,
+  rewriteWithoutGenderedPronouns
+} = require("../lib/model-provider");
 const { guardRequest } = require("../lib/request-guard");
 
 const STOP_WORDS = new Set([
@@ -252,6 +258,7 @@ const INSTRUCTION_HEADING = /^(response|answer|answering|assistant|bot|chatbot)\
 // A bare heading: short, no sentence punctuation, no numbers. Headings label
 // sections; they are not facts and should never be cited as evidence.
 function isHeading(line) {
+  if (/^#{1,6}\s/.test(line)) return true;
   return !/[.!?:;]$/.test(line) && !/\d/.test(line) && line.split(/\s+/).length <= 6;
 }
 
@@ -264,7 +271,7 @@ function sentencesFor(content) {
     const isBullet = /^\s*[-•]/.test(rawLine);
     if (!isBullet && isHeading(line)) {
       // Sections that instruct the assistant are configuration, not knowledge.
-      inInstructionSection = INSTRUCTION_HEADING.test(line);
+      inInstructionSection = INSTRUCTION_HEADING.test(line.replace(/^#+\s*/, "").replace(/[*_`#]+/g, "").trim());
       continue;
     }
     if (inInstructionSection) continue;
@@ -547,6 +554,19 @@ function parseGeneratedAnswer(raw) {
   return { text: value, insufficient: INSUFFICIENT_PHRASES.test(value) && value.length < 400 };
 }
 
+function embeddingBudgetMs() {
+  const configured = Number(process.env.EMBEDDING_TIMEOUT_MS);
+  return Number.isFinite(configured) && configured > 0 ? configured : 4500;
+}
+
+function withTimeout(promise, ms, message) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 async function handler(request, response) {
   if (request.method !== "POST") {
     response.setHeader("Allow", "POST");
@@ -607,7 +627,12 @@ async function handler(request, response) {
     try {
       const missingSources = sanitizedSources.filter((source) => !Array.isArray(source.embedding));
       const inputs = queryEmbedding ? missingSources.map((source) => source.content) : [question, ...missingSources.map((source) => source.content)];
-      const vectors = await embedBatchWithOpenSource(inputs, embeddingModel);
+      // Embedding every source after a cold start can take longer than the
+      // user should wait. Cap it: past the budget, answer lexically now and let
+      // the request finish in the background so the cache is warm next time.
+      const embedding = embedBatchWithOpenSource(inputs, embeddingModel);
+      embedding.catch(() => {});
+      const vectors = await withTimeout(embedding, embeddingBudgetMs(), "Embedding still warming; lexical retrieval used");
       if (vectors) {
         let vectorIndex = 0;
         if (!queryEmbedding) queryEmbedding = vectors[vectorIndex++] || null;
@@ -647,7 +672,10 @@ async function handler(request, response) {
         messages: sanitizedMessages
       });
       if (generated?.text) {
+        const pronounFix = hasUnsupportedGenderedPronouns(generated.text, contextEvidence);
+        if (pronounFix) generated.text = await rewriteWithoutGenderedPronouns(generated.text);
         applyGeneratedAnswer(result, generated, contextEvidence);
+        if (pronounFix) result.trace.generation.pronounRewrite = true;
       } else {
         result.trace.generation = { mode: "deterministic-fallback", reason: "GPT-OSS not configured" };
       }
