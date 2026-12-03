@@ -58,6 +58,15 @@ The production adapter is designed around open-weight GPT-OSS generation and an 
 
 ## API protection
 
+The in-memory limiter only throttles bursts per function instance. For a hard ceiling, also configure (in the Vercel dashboard, not in code):
+
+- a Vercel Firewall rate-limit rule on `/api/*`
+- a spend limit on the AI Gateway key
+- `ALLOWED_ORIGINS` for your production domains
+
+`/api/generate` validates its body (`lib/validate-generate.js`): non-empty `question`, array `evidence` of whitelisted, size-capped fields, and a flat primitive-only `trace`.
+
+
 `/api/retrieve`, `/api/generate` and `/api/embed` can spend model credits, so they share a guard in `lib/request-guard.js`:
 
 - Browser requests from other origins get `403`. Allowed origins default to the production domain, this project's Vercel previews and `localhost:4173`; override with `ALLOWED_ORIGINS` (comma-separated) and disable previews with `ALLOW_VERCEL_PREVIEWS=false`.
@@ -83,7 +92,7 @@ The project has been checked with:
 Run the local smoke suite with:
 
 ```bash
-node --check app.js
+for f in js/*.js; do node --check "$f"; done
 node tests/model-provider.test.mjs
 node tests/embedding-retrieve.test.mjs
 node tests/local-retrieval.test.mjs

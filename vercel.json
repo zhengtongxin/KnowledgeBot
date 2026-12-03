@@ -31,7 +31,7 @@
       ]
     },
     {
-      "source": "/(app.js|styles.css|favicon.svg|manifest.json)",
+      "source": "/(js/.*|styles.css|favicon.svg|manifest.json)",
       "headers": [
         {
           "key": "Cache-Control",

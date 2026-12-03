@@ -12,12 +12,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --check app.js
+      - run: for f in js/*.js; do node --check "$f"; done
       - run: node --check api/retrieve.js
       - run: node --check api/health.js
       - run: node --check api/generate.js
       - run: node --check api/embed.js
       - run: node --check lib/request-guard.js
+      - run: node --check lib/validate-generate.js
+      - run: node tests/validate-generate.test.mjs
       - run: node tests/smoke.mjs
       - run: node tests/api-retrieve.test.mjs
       - run: node tests/retrieval-eval.mjs

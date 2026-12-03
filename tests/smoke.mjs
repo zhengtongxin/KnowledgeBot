@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
+import { loadAppSource } from "./helpers/load-app.mjs";
 
 const [html, css, app, manifest, serviceWorker, robots, sitemap, vercelConfig] = await Promise.all([
   readFile(new URL("../index.html", import.meta.url), "utf8"),
   readFile(new URL("../styles.css", import.meta.url), "utf8"),
-  readFile(new URL("../app.js", import.meta.url), "utf8"),
+  loadAppSource(),
   readFile(new URL("../manifest.json", import.meta.url), "utf8"),
   readFile(new URL("../sw.js", import.meta.url), "utf8"),
   readFile(new URL("../robots.txt", import.meta.url), "utf8"),
@@ -14,7 +15,7 @@ const [html, css, app, manifest, serviceWorker, robots, sitemap, vercelConfig] =
 ]);
 const api = await readFile(new URL("../api/retrieve.js", import.meta.url), "utf8");
 
-new vm.Script(app, { filename: "app.js" });
+new vm.Script(app, { filename: "app (concatenated js/*.js)" });
 
 const requiredRoutes = ["overview", "knowledge", "chatbots", "chat", "evaluations", "traces", "docs"];
 for (const route of requiredRoutes) {
@@ -94,10 +95,10 @@ assert.ok(!app.includes("console.log"), "Debug logging found");
 assert.ok(html.includes('rel="manifest"'), "Missing PWA manifest");
 assert.ok(JSON.parse(manifest).display === "standalone", "Manifest is not installable");
 assert.ok(serviceWorker.includes("CACHE_NAME"), "Missing offline cache");
-assert.ok(serviceWorker.includes("knowledgebot-studio-v9"), "Missing cache version bump");
-assert.ok(html.includes('/app.js?v=9'), "Missing app shell cache-busting version");
+assert.ok(serviceWorker.includes("knowledgebot-studio-v10"), "Missing cache version bump");
+assert.ok(html.includes('/js/main.js?v=10'), "Missing app shell cache-busting version");
 assert.ok(html.includes('/styles.css?v=7'), "Missing style cache-busting version");
-assert.ok(serviceWorker.includes('/app.js?v=9'), "Service worker must cache the versioned app shell");
+assert.ok(serviceWorker.includes('/js/main.js?v=10'), "Service worker must cache the versioned app shell");
 assert.ok(serviceWorker.includes('/styles.css?v=7'), "Service worker must cache the versioned stylesheet");
 assert.ok(html.includes('rel="canonical"'), "Missing canonical URL");
 assert.ok(robots.includes("Sitemap:"), "Missing sitemap discovery");

@@ -1,0 +1,490 @@
+function addSource(name, type = "PDF", content = "") {
+  state.sourceCount += 1;
+  const wordCount = content.trim() ? content.trim().split(/\s+/).length : 0;
+  const source = {
+    id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+    name,
+    type,
+    status: "Processing",
+    detail: "Queued for extraction · just now",
+    content: content.slice(0, 200000)
+  };
+  source.originalSize = content.length;
+  source.context = {
+    owner: "Workspace owner",
+    authority: "draft",
+    classification: "internal",
+    reviewDate: ""
+  };
+  state.sources.unshift(source);
+  saveState();
+  if (source.content) saveSourceContent(source).catch(() => { state.databaseAvailable = false; });
+  const list = $("#source-list");
+  const row = document.createElement("div");
+  row.className = "source-row";
+  row.innerHTML = `<div class="source-icon ${escapeHtml(type.toLowerCase())}">${escapeHtml(type)}</div><div><b>${escapeHtml(name)}</b><small>${escapeHtml(source.detail)}</small></div><span class="badge warning">Processing</span><button class="source-delete" data-source-id="${escapeHtml(source.id)}" aria-label="Delete ${escapeHtml(name)}">×</button>`;
+  list.prepend(row);
+  addSourceContextButton(row, source);
+  renderLiveData();
+  updateSuggestions();
+  renderSourceHealth();
+  setTimeout(() => {
+    source.status = "Indexed";
+    source.detail = wordCount ? `Indexed just now · ${wordCount.toLocaleString()} words · ready to search` : "Indexed just now · ready to search";
+    saveState();
+    renderLiveData();
+    const badge = $(".badge", row);
+    if (badge) {
+      badge.textContent = "Indexed";
+      badge.className = "badge success";
+      $("small", row).textContent = source.detail;
+    }
+  }, 1700);
+}
+
+function renderSources() {
+  const list = $("#source-list");
+  list.innerHTML = "";
+  if (!state.sources.length) return;
+  state.sources.slice().reverse().forEach((source) => {
+    const row = document.createElement("div");
+    row.className = "source-row";
+    row.innerHTML = `<div class="source-icon ${escapeHtml(source.type.toLowerCase())}">${escapeHtml(source.type)}</div><div><b>${escapeHtml(source.name)}</b><small>${escapeHtml(source.detail)}</small></div><span class="badge ${source.status === "Indexed" ? "success" : "warning"}">${escapeHtml(source.status)}</span><button class="source-delete" data-source-id="${escapeHtml(source.id)}" aria-label="Delete ${escapeHtml(source.name)}">×</button>`;
+    list.prepend(row);
+    addSourceContextButton(row, source);
+  });
+  renderLiveData();
+}
+
+function renderSourceHealth() {
+  const page = $("#page-knowledge");
+  if (!page) return;
+  if (!$("#tongxin-demo-entry")) {
+    const demoEntry = document.createElement("div");
+    demoEntry.className = "panel demo-entry";
+    demoEntry.id = "tongxin-demo-entry";
+    demoEntry.innerHTML = `<div class="panel-header"><div><h2>Tongxin Public Profile demo</h2><p>This public profile source is stored in an isolated demo workspace, not your default workspace.</p></div><span class="badge live">Public</span></div><div class="demo-entry-actions"><a class="primary-button compact" href="/?demo=tongxin-profile#chat">Open Tongxin Assistant →</a><a class="secondary-button compact" href="/?demo=tongxin-profile&view-source=source-tongxin-public-profile#knowledge">View Profile Data</a><a class="secondary-button compact" href="/?demo=tongxin-profile#knowledge">Open Demo Workspace</a></div>`;
+    page.appendChild(demoEntry);
+  }
+  let panel = $("#context-health");
+  if (!panel) {
+    panel = document.createElement("div");
+    panel.className = "panel context-health";
+    panel.id = "context-health";
+    page.appendChild(panel);
+  }
+  if (!state.sources.length) {
+    panel.innerHTML = `<div class="panel-header"><div><h2>Context health</h2><p>Provenance and data quality are prerequisites for trustworthy retrieval.</p></div><strong class="health-score">—</strong></div><div class="health-foot"><span>Add a source to see its provenance health.</span></div>`;
+    return;
+  }
+  const contexts = state.sources.map((source) => source.context || {});
+  const complete = contexts.filter((context) => context.owner && context.authority && context.classification && context.reviewDate).length;
+  const score = contexts.length ? Math.round((complete / contexts.length) * 100) : 100;
+  const missingReview = contexts.filter((context) => !context.reviewDate).length;
+  panel.innerHTML = `<div class="panel-header"><div><h2>Context health</h2><p>Provenance and data quality are prerequisites for trustworthy retrieval.</p></div><strong class="health-score">${score}%</strong></div><div class="health-bar"><span style="width:${score}%"></span></div><div class="health-foot"><span>${complete}/${contexts.length || 0} sources fully attributed</span><span>${missingReview} review dates missing</span></div>`;
+}
+
+function addSourceContextButton(row, source) {
+  const button = document.createElement("button");
+  button.className = "source-context-button";
+  button.dataset.sourceContext = source.id;
+  button.setAttribute("aria-label", `Edit context metadata for ${source.name}`);
+  button.textContent = "ⓘ";
+  row.querySelector(".source-delete")?.insertAdjacentElement("beforebegin", button) || row.appendChild(button);
+}
+
+function openSourceContextEditor(sourceId) {
+  const source = state.sources.find((item) => item.id === sourceId);
+  if (!source || $("#context-backdrop")) return;
+  const backdrop = document.createElement("div");
+  backdrop.className = "confirm-backdrop";
+  backdrop.id = "context-backdrop";
+  const context = source.context || {};
+  backdrop.innerHTML = `<div class="modal context-modal" role="dialog" aria-modal="true" aria-labelledby="context-title"><button class="modal-close" data-close-context>×</button><div class="eyebrow">Source provenance</div><h2 id="context-title">${escapeHtml(source.name)}</h2><p>Attribute this source so retrieval can weigh authority, freshness and data boundaries.</p><div class="context-form"><label>Owner<input id="context-owner" name="owner" autocomplete="off" value="${escapeHtml(context.owner || "")}" /></label><label>Authority<select id="context-authority" name="authority"><option value="authoritative">Authoritative</option><option value="approved">Approved</option><option value="draft">Draft</option><option value="deprecated">Deprecated</option></select></label><label>Classification<select id="context-classification" name="classification"><option value="public">Public</option><option value="internal">Internal</option><option value="confidential">Confidential</option><option value="restricted">Restricted</option></select></label><label>Review date<input id="context-review-date" name="reviewDate" type="date" value="${escapeHtml(context.reviewDate || "")}" /></label></div><div class="confirm-actions"><button class="secondary-button" data-close-context>Cancel</button><button class="primary-button" data-save-context>Save context</button></div></div>`;
+  document.body.appendChild(backdrop);
+  trapFocus(backdrop);
+  $("#context-authority", backdrop).value = context.authority || "draft";
+  $("#context-classification", backdrop).value = context.classification || "internal";
+  backdrop.addEventListener("click", (event) => {
+    if (event.target === backdrop || event.target.closest("[data-close-context]")) backdrop.remove();
+    if (event.target.closest("[data-save-context]")) {
+      source.context = {
+        owner: $("#context-owner", backdrop).value.trim().slice(0, 120) || "Workspace owner",
+        authority: $("#context-authority", backdrop).value,
+        classification: $("#context-classification", backdrop).value,
+        reviewDate: $("#context-review-date", backdrop).value
+      };
+      saveState();
+      renderSourceHealth();
+      backdrop.remove();
+      showToast("Source context saved");
+    }
+  });
+}
+
+function openSourceViewer(sourceId) {
+  const source = state.sources.find((item) => item.id === sourceId);
+  if (!source || $("#source-viewer-backdrop")) return;
+  const backdrop = document.createElement("div");
+  backdrop.className = "search-backdrop";
+  backdrop.id = "source-viewer-backdrop";
+  backdrop.innerHTML = `<div class="source-viewer-dialog" role="dialog" aria-modal="true" aria-labelledby="source-viewer-title"><button class="modal-close" data-close-source-viewer>×</button><div class="eyebrow">Knowledge source</div><h2 id="source-viewer-title">${escapeHtml(source.name)}</h2><p>Review the exact evidence used by the assistant. Sensitive contact details are excluded from the share-safe demo.</p><pre class="source-preview">${escapeHtml(source.content || "No text content.")}</pre><div class="confirm-actions"><button class="secondary-button" data-close-source-viewer>Close</button><button class="primary-button" data-copy-source>Copy source text</button></div></div>`;
+  document.body.appendChild(backdrop);
+  trapFocus(backdrop);
+  backdrop.addEventListener("click", async (event) => {
+    if (event.target === backdrop || event.target.closest("[data-close-source-viewer]")) backdrop.remove();
+    if (event.target.closest("[data-copy-source]")) {
+      await navigator.clipboard?.writeText(source.content || "");
+      showToast("Source text copied");
+    }
+  });
+}
+
+function updateSuggestions() {
+  const container = $(".suggestions");
+  if (!container) return;
+  container.querySelectorAll("[data-generated-suggestion]").forEach((button) => button.remove());
+  const scope = activeBotSources().filter((source) => source.content);
+  suggestedQuestions(scope).forEach((question) => {
+    const button = document.createElement("button");
+    button.dataset.question = question;
+    button.dataset.generatedSuggestion = "true";
+    button.textContent = question;
+    container.appendChild(button);
+  });
+}
+
+function activeBotSources() {
+  const bot = state.bots.find((item) => item.id === state.activeBotId);
+  return Array.isArray(bot?.sourceIds) ? state.sources.filter((source) => bot.sourceIds.includes(source.id)) : state.sources;
+}
+
+const sourceLabel = (source) => String(source.name || "the source").replace(/\.[a-z0-9]{1,5}$/i, "").replace(/[-_]+/g, " ").trim();
+
+// Suggest questions the sources can answer: their section headings first,
+// then a summary of the first source.
+function suggestedQuestions(sources, limit = 3) {
+  const generic = /^(overview|introduction|summary|contents|table of contents|about|notes?|appendix|references)$/i;
+  const questions = [];
+  sources.forEach((source) => {
+    String(source.content || "").split(/\n/).forEach((line) => {
+      const heading = line.match(/^#{2,4}\s+(.{3,60}?)\s*#*$/)?.[1]?.replace(/[*_`]/g, "").trim();
+      if (!heading || generic.test(heading) || /^(response|answer|assistant|bot|chatbot)\b/i.test(heading)) return;
+      const question = `What does ${sourceLabel(source)} say about ${heading.toLowerCase()}?`;
+      if (!questions.includes(question)) questions.push(question);
+    });
+  });
+  const picked = questions.length > limit
+    ? Array.from({ length: limit }, (_, index) => questions[Math.floor(index * questions.length / limit)])
+    : questions;
+  if (picked.length < limit && sources[0]) picked.push(`Summarize ${sourceLabel(sources[0])}`);
+  return picked.slice(0, limit);
+}
+
+function deriveBotName(prompt) {
+  const normalized = prompt.toLowerCase();
+  if (normalized.includes("customer") || normalized.includes("support")) return "Customer Support Copilot";
+  if (normalized.includes("research") || normalized.includes("report")) return "Research Analyst";
+  if (normalized.includes("billing") || normalized.includes("account")) return "Account Assistant";
+  return "Custom Knowledge Assistant";
+}
+
+function createGeneratedBot(prompt, existingId = "", sourceIds = null, name = "") {
+  const normalizedPrompt = prompt.toLowerCase();
+  const profile = normalizedPrompt.includes("precise") || normalizedPrompt.includes("precision") || normalizedPrompt.includes("accuracy")
+    ? "precision"
+    : normalizedPrompt.includes("recall") || normalizedPrompt.includes("everything")
+      ? "recall"
+      : "balanced";
+  const existingIndex = state.bots.findIndex((bot) => bot.id === existingId);
+  const bot = {
+    id: existingId || `bot-${Date.now().toString(36)}`,
+    name: String(name || "").trim().slice(0, 80) || deriveBotName(prompt),
+    description: prompt.slice(0, 180),
+    prompt: prompt.slice(0, 2000),
+    profile,
+    sourceIds: Array.isArray(sourceIds) ? sourceIds.slice(0, 100) : (existingIndex >= 0 ? state.bots[existingIndex].sourceIds : state.sources.map((source) => source.id)),
+    sourceCount: Array.isArray(sourceIds) ? sourceIds.length : state.sources.length,
+    status: "Draft",
+    createdAt: new Date().toISOString()
+  };
+  if (existingIndex >= 0) state.bots[existingIndex] = { ...state.bots[existingIndex], ...bot };
+  else {
+    state.messagesByBot[state.activeBotId] = state.messages;
+    state.messages = [];
+    state.bots.unshift(bot);
+  }
+  state.activeBotId = bot.id;
+  saveState();
+  renderGeneratedBots();
+  updateChatBotIdentity(bot);
+  return bot;
+}
+
+function renderGeneratedBots() {
+  const grid = $(".bot-grid");
+  if (!grid) return;
+  $$("[data-generated-bot]", grid).forEach((card) => card.remove());
+  let demo = $("[data-public-demo]", grid);
+  if (!demo) {
+    demo = document.createElement("article");
+    demo.className = "bot-card public-demo";
+    demo.dataset.publicDemo = "tongxin-profile";
+    demo.innerHTML = `<div class="bot-card-top"><div class="bot-avatar" aria-hidden="true">in</div><span class="badge live">Public demo</span></div><h2>Tongxin Public Profile Assistant</h2><p>A share-safe assistant using Tongxin's LinkedIn URL, verified public GitHub signals, and clear evidence boundaries.</p><div class="bot-card-meta"><span>2 profile sources</span><span>Balanced retrieval</span><span>Isolated workspace</span></div><div class="bot-card-actions"><a class="primary-button compact" href="/?demo=tongxin-profile#chat">Open demo →</a><a class="secondary-button compact" href="/?demo=tongxin-profile&view-source=source-tongxin-public-profile#knowledge">View data</a></div>`;
+  }
+  state.bots.forEach((bot) => {
+    const card = document.createElement("article");
+    card.className = "bot-card generated";
+    card.dataset.generatedBot = bot.id;
+    const top = document.createElement("div");
+    top.className = "bot-card-top";
+    top.innerHTML = `<div class="bot-avatar purple" aria-hidden="true">✦</div><span class="badge">Draft</span>`;
+    const title = document.createElement("h2");
+    title.textContent = bot.name;
+    const description = document.createElement("p");
+    description.textContent = bot.description;
+    const meta = document.createElement("div");
+    meta.className = "bot-card-meta";
+    meta.innerHTML = `<span>${bot.sourceIds?.length || bot.sourceCount} sources</span><span>${bot.profile} retrieval</span><span>local draft</span>`;
+    const actions = document.createElement("div");
+    actions.className = "bot-card-actions";
+    const open = document.createElement("a");
+    open.className = "primary-button compact";
+    open.href = "#chat";
+    open.dataset.botChat = bot.id;
+    open.textContent = "Open chat →";
+    const configure = document.createElement("button");
+    configure.className = "secondary-button compact";
+    configure.dataset.botConfig = bot.id;
+    configure.textContent = "Configure";
+    actions.append(open, configure);
+    card.append(top, title, description, meta, actions);
+    grid.appendChild(card);
+  });
+  // The public demo is an example; the workspace's own assistants come first.
+  grid.appendChild(demo);
+  const botCount = $(".nav-item[data-route='chatbots'] em");
+  if (botCount) botCount.textContent = String(1 + state.bots.length);
+}
+
+function updateChatBotIdentity(bot) {
+  const label = $(".chat-header .eyebrow");
+  if (label) label.textContent = `${bot.name} / Live preview`;
+  const chatInput = $("#chat-input");
+  if (chatInput) chatInput.placeholder = `Ask ${bot.name} anything…`;
+  const firstBotName = $(".bot-message .message-name");
+  if (firstBotName?.childNodes[0]) firstBotName.childNodes[0].textContent = `${bot.name} `;
+}
+
+function switchBotConversation(bot) {
+  state.messagesByBot[state.activeBotId] = state.messages;
+  state.activeBotId = bot.id;
+  state.messages = Array.isArray(state.messagesByBot[bot.id]) ? state.messagesByBot[bot.id] : [];
+  state.profile = bot.profile;
+  saveState();
+  setProfile(bot.profile, false);
+  const messages = $("#chat-messages");
+  [...messages.children].slice(1).forEach((message) => message.remove());
+  renderMessages();
+  updateChatBotIdentity(bot);
+}
+
+function queueReview(question, answer) {
+  const confidence = Number.parseInt(answer.confidence, 10);
+  if (!answer.abstained && confidence >= 70) return;
+  const id = answer.traceId || `review-${Date.now().toString(36)}`;
+  if (state.reviews.some((review) => review.id === id)) return;
+  state.reviews.unshift({
+    id,
+    question: question.slice(0, 240),
+    confidence: answer.confidence,
+    status: "pending",
+    profile: state.profile,
+    evidenceSource: answer.evidenceSource || "",
+    createdAt: new Date().toISOString()
+  });
+  state.reviews = state.reviews.slice(0, 30);
+  saveState();
+  renderReviewQueue();
+}
+
+function renderReviewQueue() {
+  let panel = $("#review-panel");
+  if (!panel) {
+    panel = document.createElement("div");
+    panel.className = "panel review-panel";
+    panel.id = "review-panel";
+    $("#page-evaluations")?.appendChild(panel);
+  }
+  const pending = state.reviews.filter((review) => review.status === "pending");
+  panel.innerHTML = `<div class="panel-header"><div><h2>Human review queue</h2><p>Low-confidence and abstained answers wait for accountable review.</p></div><span class="count-chip">${pending.length}</span></div><div id="review-list"></div>`;
+  const list = $("#review-list", panel);
+  if (!pending.length) {
+    list.innerHTML = `<div class="empty-state">No answers need review. Keep asking questions and the queue will populate when evidence is weak.</div>`;
+    return;
+  }
+  const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  pending.forEach((review) => {
+    const row = document.createElement("div");
+    row.className = "review-row";
+    row.innerHTML = `<div><b>${escapeHtml(review.question)}</b><small>${escapeHtml(review.profile)} · ${escapeHtml(review.confidence)} · ${dateFormat.format(new Date(review.createdAt))}</small></div><div class="review-actions"><button class="primary-button compact" data-review-action="approve" data-review-id="${escapeHtml(review.id)}">Approve</button><button class="secondary-button compact" data-review-action="golden" data-review-id="${escapeHtml(review.id)}">Add to eval</button><button class="secondary-button compact" data-review-action="dismiss" data-review-id="${escapeHtml(review.id)}">Dismiss</button></div>`;
+    list.appendChild(row);
+  });
+}
+
+function recordTrace(question, answer) {
+  const sources = [...new Set((answer.evidence || []).map((item) => item.sourceName).filter(Boolean))];
+  state.traceLog.unshift({
+    id: answer.traceId || `trace-${Date.now().toString(36)}`,
+    question: question.slice(0, 240),
+    profile: state.profile,
+    confidence: String(answer.confidence || "0%"),
+    abstained: Boolean(answer.abstained),
+    latencyMs: Number.isFinite(answer.latencyMs) ? Math.round(answer.latencyMs) : null,
+    mode: answer.retrievalMode || "local",
+    sources: sources.slice(0, 6),
+    at: new Date().toISOString()
+  });
+  state.traceLog = state.traceLog.slice(0, 100);
+}
+
+function traceMetrics(traces = state.traceLog) {
+  const total = traces.length;
+  const answered = traces.filter((trace) => !trace.abstained);
+  const confidences = answered.map((trace) => Number.parseInt(trace.confidence, 10)).filter(Number.isFinite);
+  const latencies = traces.map((trace) => trace.latencyMs).filter(Number.isFinite).sort((a, b) => a - b);
+  return {
+    questions: total,
+    answered: answered.length,
+    abstained: total - answered.length,
+    answeredRate: total ? Math.round((answered.length / total) * 100) : null,
+    averageConfidence: confidences.length ? Math.round(confidences.reduce((sum, value) => sum + value, 0) / confidences.length) : null,
+    medianLatencyMs: latencies.length ? latencies[Math.floor(latencies.length / 2)] : null,
+    pendingReviews: state.reviews.filter((review) => review.status === "pending").length
+  };
+}
+
+function answersBySource(traces = state.traceLog) {
+  const counts = new Map();
+  traces.filter((trace) => !trace.abstained).forEach((trace) => (trace.sources || []).forEach((name) => counts.set(name, (counts.get(name) || 0) + 1)));
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+}
+
+function countSentences(text) {
+  return localSentences(text).length;
+}
+
+const formatLatency = (ms) => Number.isFinite(ms) ? `${Math.max(ms / 1000, 0.1).toFixed(1)}s` : "—";
+const formatPercent = (value) => value === null || value === undefined ? "—" : `${value}%`;
+
+// Every number on Overview, Chatbots, Evaluations and Traces comes from this
+// workspace's real sources and questions.
+function renderLiveData() {
+  const metrics = traceMetrics();
+  const sources = state.sources;
+  state.sourceCount = sources.length;
+  const words = sources.reduce((sum, source) => sum + (String(source.content || "").trim() ? String(source.content).trim().split(/\s+/).length : 0), 0);
+  const sentences = sources.reduce((sum, source) => sum + countSentences(source.content), 0);
+  const sourceCount = $("#source-count");
+  if (sourceCount) sourceCount.textContent = String(sources.length);
+
+  const list = $("#source-list");
+  if (list) {
+    $(".empty-state", list)?.remove();
+    if (!sources.length) list.insertAdjacentHTML("beforeend", `<div class="empty-state">No sources yet. Drop a file above to start building your knowledge base.</div>`);
+  }
+  const progress = $("#ingestion-progress");
+  if (progress) {
+    const indexed = sources.filter((source) => source.status !== "Processing").length;
+    const percent = sources.length ? Math.round((indexed / sources.length) * 100) : 0;
+    progress.innerHTML = `<div><b>Indexing</b><small>${sources.length ? `${indexed} of ${sources.length} sources ready to search` : "No sources yet"}</small></div><span class="progress-label">${percent}%</span><div class="progress-bar"><span style="width:${percent}%"></span></div>`;
+  }
+
+  const stats = $("#overview-stats");
+  if (stats) {
+    const card = (label, icon, value, foot) => `<div class="stat-card"><div class="stat-label">${label} <span class="stat-icon">${icon}</span></div><div class="stat-value">${value}</div><div class="stat-foot">${foot}</div></div>`;
+    stats.innerHTML = [
+      card("Sources", "▦", sources.length.toLocaleString(), sources.length ? `${words.toLocaleString()} words indexed` : "Add a file to begin"),
+      card("Searchable passages", "◫", sentences.toLocaleString(), "Sentences available to retrieval"),
+      card("Questions answered", "◎", formatPercent(metrics.answeredRate), metrics.questions ? `${metrics.answered} of ${metrics.questions} questions` : "No questions yet"),
+      card("Median latency", "◷", formatLatency(metrics.medianLatencyMs), metrics.questions ? `${metrics.pendingReviews} waiting for review` : "Measured per answer")
+    ].join("");
+  }
+  const activity = $("#activity-list");
+  if (activity) {
+    activity.innerHTML = sources.length
+      ? sources.slice(0, 4).map((source) => `<div class="activity-item"><div class="source-icon ${escapeHtml(String(source.type || "TXT").toLowerCase())}">${escapeHtml(source.type || "TXT")}</div><div class="activity-main"><b>${escapeHtml(source.name)}</b><small>${escapeHtml(source.detail || "")}</small></div><span class="badge ${source.status === "Processing" ? "warning" : "success"}">${escapeHtml(source.status || "Indexed")}</span></div>`).join("")
+      : `<div class="empty-state">Nothing indexed yet. Add a source in Knowledge and it will appear here.</div>`;
+  }
+
+  const defaultMeta = $("#default-bot-meta");
+  if (defaultMeta) defaultMeta.innerHTML = `<span>${sources.length} source${sources.length === 1 ? "" : "s"}</span><span>${escapeHtml(state.profile)} retrieval</span><span>${metrics.questions} question${metrics.questions === 1 ? "" : "s"} asked</span>`;
+  const botCount = $(".nav-item[data-route='chatbots'] em");
+  if (botCount) botCount.textContent = String(1 + state.bots.length);
+
+  const rows = $("#trace-rows");
+  if (rows) {
+    const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    rows.innerHTML = state.traceLog.length
+      ? state.traceLog.slice(0, 25).map((trace) => {
+        const confidence = Number.parseInt(trace.confidence, 10) || 0;
+        return `<div class="trace-row"><span><b>${escapeHtml(trace.question)}</b><small>${escapeHtml(dateFormat.format(new Date(trace.at)))} · ${trace.sources.length} source${trace.sources.length === 1 ? "" : "s"} · ${escapeHtml(trace.mode)}</small></span><span class="table-pill">${escapeHtml(trace.profile)}</span><span><b class="${confidence >= 70 ? "good" : "warning"}">${escapeHtml(trace.confidence)}</b></span><span>${formatLatency(trace.latencyMs)}</span><span class="badge ${trace.abstained ? "warning" : "success"}">${trace.abstained ? "Abstained" : "Grounded"}</span><button class="text-button" data-route="chat">Chat →</button></div>`;
+      }).join("")
+      : `<div class="empty-state">No traces yet. Every question you ask in the chat is recorded here with its confidence, latency and sources.</div>`;
+  }
+
+  const setText = (selector, value) => { const element = $(selector); if (element) element.textContent = value; };
+  setText("#eval-eyebrow", metrics.questions ? `From ${metrics.questions} question${metrics.questions === 1 ? "" : "s"}${state.today ? ` · ${state.today}` : ""}` : "From your questions");
+  setText("#eval-title", metrics.questions ? `${metrics.answered} of ${metrics.questions} questions answered.` : "No questions yet.");
+  setText("#eval-copy", metrics.questions ? `${metrics.abstained} abstained for lack of evidence · ${metrics.pendingReviews} waiting for human review.` : "Ask the assistant a few questions; these numbers are computed from real answers.");
+  setText("#eval-score", formatPercent(metrics.answeredRate));
+  setText("#eval-delta", state.lastEvaluation ? `Last suite: ${state.lastEvaluation.passed}/${state.lastEvaluation.total} passed` : "");
+  const metricGrid = $("#eval-metrics");
+  if (metricGrid) {
+    const metric = (label, value, width, hint) => `<div class="metric-card"><div class="metric-top"><span>${label}</span><b>${value}</b></div><div class="metric-bar"><span style="width:${width}%"></span></div><small>${hint}</small></div>`;
+    const abstainRate = metrics.questions ? Math.round((metrics.abstained / metrics.questions) * 100) : null;
+    metricGrid.innerHTML = [
+      metric("Answered", formatPercent(metrics.answeredRate), metrics.answeredRate || 0, "Questions answered from evidence"),
+      metric("Average confidence", formatPercent(metrics.averageConfidence), metrics.averageConfidence || 0, "Across answered questions"),
+      metric("Abstained", formatPercent(abstainRate), abstainRate || 0, "Declined for lack of evidence"),
+      metric("Median latency", formatLatency(metrics.medianLatencyMs), metrics.medianLatencyMs ? Math.min(100, Math.round(metrics.medianLatencyMs / 100)) : 0, "Server round trip per answer")
+    ].join("");
+  }
+  const quality = $("#quality-list");
+  if (quality) {
+    const bySource = answersBySource();
+    quality.innerHTML = bySource.length
+      ? bySource.slice(0, 6).map(([name, count]) => {
+        const share = Math.round((count / Math.max(1, metrics.answered)) * 100);
+        return `<div><span>${escapeHtml(name)}</span><div class="quality-track"><i style="width:${share}%"></i></div><b>${count}</b></div>`;
+      }).join("")
+      : `<div class="empty-state">No answered questions yet.</div>`;
+  }
+  setText("#eval-last-pass", state.lastEvaluation ? `${state.lastEvaluation.passed}/${state.lastEvaluation.total}` : "—");
+  setText("#eval-source-types", String(new Set(sources.map((source) => source.type || "TXT")).size));
+}
+
+// Re-run the golden questions against the local retriever and check each still
+// answers from the expected source.
+function runEvaluation() {
+  if (!state.goldenCases.length) {
+    showToast("No golden questions yet · use “Add to eval” in the review queue");
+    return;
+  }
+  const results = state.goldenCases.map((item) => {
+    const answer = answerFor(item.question, state.sources);
+    const sources = (answer.evidence || []).map((evidence) => evidence.sourceName);
+    return !answer.abstained && (!item.expectedSource || sources.includes(item.expectedSource));
+  });
+  const passed = results.filter(Boolean).length;
+  state.lastEvaluation = { at: new Date().toISOString(), total: results.length, passed };
+  saveState();
+  renderLiveData();
+  showToast(`Evaluation finished · ${passed}/${results.length} passed`);
+}
+
+function renderEvaluationSet() {
+  const count = state.goldenCases.length;
+  const target = $(".eval-set > div:first-child b");
+  if (target) target.textContent = String(count);
+}

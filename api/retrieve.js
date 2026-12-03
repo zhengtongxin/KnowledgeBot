@@ -17,7 +17,8 @@ const STOP_WORDS = new Set([
   "this", "those", "through", "under", "until", "very", "was", "were", "what",
   "when", "where", "which", "while", "who", "will", "with", "would", "you", "your"
 ]);
-const CONCEPT_VARIANTS = {
+// Domain-neutral synonym groups (business / policy knowledge bases).
+const GENERIC_CONCEPT_VARIANTS = {
   remote: ["remotely", "wfh", "telework"],
   refund: ["return", "reimburse", "reimbursement"],
   secure: ["security", "securely", "protect"],
@@ -27,7 +28,10 @@ const CONCEPT_VARIANTS = {
   support: ["help", "ticket", "service"],
   onboarding: ["setup", "getting-started", "introduction"],
   renewal: ["renew", "subscription", "anniversary"],
-  policy: ["rule", "guideline", "standard"],
+  policy: ["rule", "guideline", "standard"]
+};
+// Extra groups that help résumé / profile-style sources (people, roles, careers).
+const PROFILE_CONCEPT_VARIANTS = {
   role: ["position", "job", "title"],
   company: ["employer", "organization"],
   degree: ["education", "university", "bachelor", "economics"],
@@ -41,6 +45,7 @@ const CONCEPT_VARIANTS = {
   summarize: ["summary", "overview", "career", "experience"],
   achieve: ["achieved", "outcome", "result", "impact"]
 };
+const CONCEPT_VARIANTS = { ...GENERIC_CONCEPT_VARIANTS, ...PROFILE_CONCEPT_VARIANTS };
 const CONCEPT_LOOKUP = Object.entries(CONCEPT_VARIANTS).reduce((lookup, [canonical, variants]) => {
   if (!lookup[canonical]) lookup[canonical] = canonical;
   variants.forEach((variant) => {

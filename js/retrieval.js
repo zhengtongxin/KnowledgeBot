@@ -1,0 +1,299 @@
+function localStem(term) {
+  const irregular = {
+    unified: "unify",
+    built: "build",
+    founded: "build",
+    created: "create",
+    developed: "develop",
+    automated: "automate",
+    reduced: "reduce",
+    saved: "save",
+    studied: "study",
+    earned: "earn",
+    performed: "perform",
+    managed: "manage",
+    analyzed: "analyze"
+  };
+  if (irregular[term]) return irregular[term];
+  if (term.endsWith("ing") && term.length > 5) return term.slice(0, -3);
+  if (term.endsWith("ed") && term.length > 4) return term.slice(0, -2);
+  if (term.endsWith("ly") && term.length > 4) return term.slice(0, -2);
+  return term.endsWith("s") ? term.slice(0, -1) : term;
+}
+
+const localConceptVariants = {
+  work: ["working", "job", "role", "position", "current", "today"],
+  job: ["work", "working", "role", "position", "current", "today"],
+  role: ["work", "working", "job", "position", "current", "today"],
+  position: ["work", "working", "job", "role", "current", "today"],
+  current: ["now", "today", "present", "job", "role", "position"],
+  now: ["current", "today", "present", "job", "role", "position"],
+  today: ["current", "now", "present", "job", "role", "position"],
+  build: ["built", "founded", "created", "developed"],
+  degree: ["education", "university", "bachelor", "economics"],
+  experience: ["career", "work"],
+  skill: ["capability", "programming", "scripting"],
+  achieve: ["achieved", "outcome", "result", "impact"],
+  technology: ["technologies", "tool", "platform", "stack"],
+  company: ["employer", "organization", "worked", "work"]
+};
+const localStopWords = new Set(["what", "which", "who", "how", "why", "when", "where", "is", "are", "was", "were", "did", "does", "do", "done", "tell", "about", "give", "please", "would", "could", "can", "me", "my", "the", "a", "an", "of", "at", "to", "for", "and", "or", "good", "bad", "many"]);
+
+// Entities are learned from the sources (words almost always capitalized
+// mid-sentence), mirroring api/retrieve.js, instead of a hardcoded list.
+function localEntities(sources = state.sources) {
+  const stats = new Map();
+  sources.forEach((source) => {
+    String(source?.content || "").split(/\n+|(?<=[.!?])\s+/).forEach((sentence) => {
+      sentence.replace(/^\s*[-•]\s*/, "").split(/[^A-Za-z0-9]+/).filter(Boolean).forEach((token, index) => {
+        if (index === 0) return;
+        const key = token.toLowerCase();
+        if (key.length < 2 || /^\d+$/.test(key) || localStopWords.has(key)) return;
+        const entry = stats.get(key) || { total: 0, capitalized: 0 };
+        entry.total += 1;
+        if (/^[A-Z]/.test(token)) entry.capitalized += 1;
+        stats.set(key, entry);
+      });
+    });
+  });
+  return new Set([...stats].filter(([, entry]) => entry.capitalized && entry.capitalized / entry.total >= 0.8).map(([key]) => key));
+}
+
+function localQuestionEntities(question, sources = state.sources) {
+  const known = localEntities(sources);
+  return [...new Set(question.toLowerCase().split(/[^a-z0-9]+/).filter((token) => known.has(token)))];
+}
+
+function localMentions(entity, text) {
+  return new RegExp(`\\b${entity.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(String(text || ""));
+}
+
+// Mirrors sentencesFor() in api/retrieve.js: headings label sections and are
+// never evidence, and sections that instruct the assistant are skipped.
+function localSentences(content) {
+  const instructionHeading = /^(response|answer|answering|assistant|bot|chatbot)\s+(policy|policies|instructions|rules|guidelines)$/i;
+  const sentences = [];
+  let inInstructionSection = false;
+  String(content || "").split(/\n+/).forEach((rawLine) => {
+    const line = rawLine.trim();
+    if (!line) return;
+    const isBullet = /^[-•]/.test(line);
+    const isHeading = /^#{1,6}\s/.test(line) || (!/[.!?:;]$/.test(line) && !/\d/.test(line) && line.split(/\s+/).length <= 6);
+    if (!isBullet && isHeading) {
+      inInstructionSection = instructionHeading.test(line.replace(/^#+\s*/, "").replace(/[*_`#]+/g, "").trim());
+      return;
+    }
+    if (inInstructionSection) return;
+    line.replace(/^[-•]\s*/, "").split(/(?<=[.!?])\s+/).map((sentence) => sentence.trim()).filter(Boolean).forEach((sentence) => sentences.push(sentence));
+  });
+  return sentences;
+}
+
+function findTextEvidenceList(question, sources = state.sources) {
+  const terms = question.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2 && !localStopWords.has(term)).map(localStem);
+  const entityTerms = localQuestionEntities(question, sources);
+  if (!terms.length) return [];
+  const matches = [];
+  sources.forEach((source) => {
+    if (!source.content) return;
+    localSentences(source.content).forEach((sentence) => {
+      const normalized = sentence.toLowerCase();
+      const normalizedStems = normalized.split(/[^a-z0-9]+/).filter(Boolean).map(localStem);
+      const normalizedTokens = new Set(normalizedStems);
+      const totalScore = terms.reduce((total, term) => {
+        const variants = [term, ...(localConceptVariants[term] || []).map(localStem)];
+        return total + (variants.some((variant) => normalizedTokens.has(variant)) ? 1 : 0);
+      }, 0)
+        + entityTerms.reduce((bonus, entity) => bonus + (localMentions(entity, sentence) ? 1 : 0), 0);
+      const score = totalScore;
+      if (score > 0) matches.push({ score, sentence, source });
+    });
+  });
+  const minimumScore = terms.length === 1 ? 1 : 2;
+  return matches
+    .sort((left, right) => right.score - left.score)
+    .filter((match) => match.score >= minimumScore)
+    .slice(0, 3);
+}
+
+function findTextEvidence(question, sources = state.sources) {
+  return findTextEvidenceList(question, sources)[0] || null;
+}
+
+function dedupeLocalEvidence(items) {
+  const selected = [];
+  items.forEach((item) => {
+    const tokens = new Set(item.sentence.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(localStem));
+    const duplicate = selected.some((existing) => {
+      const existingTokens = new Set(existing.sentence.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(localStem));
+      const intersection = [...tokens].filter((token) => existingTokens.has(token)).length;
+      return intersection / Math.max(Math.min(tokens.size, existingTokens.size), 1) >= 0.78;
+    });
+    if (!duplicate) selected.push(item);
+  });
+  return selected;
+}
+
+function answerFor(question, sources = state.sources) {
+  const normalized = question.toLowerCase();
+  const matches = findTextEvidenceList(question, sources);
+  const evidence = matches[0];
+  if (evidence) {
+    const wantsSynthesis = /\b(who is|tell me about|background|experience|career|current|now|today|job|working|role|position|what did .* (build|do|achieve)|what .* (build|achieve)|what roles|what technologies|how did)\b/i.test(question);
+    const requestedEntities = localQuestionEntities(question, sources);
+    const scopedMatches = requestedEntities.length
+      ? matches.filter((item) => requestedEntities.some((entity) => localMentions(entity, item.sentence) || localMentions(entity, item.source.name)))
+      : matches;
+    const answerEvidence = dedupeLocalEvidence(
+      wantsSynthesis ? (scopedMatches.length ? scopedMatches : matches).slice(0, 3) : [evidence]
+    );
+    const answerText = answerEvidence.length > 1
+      ? `Key findings: ${answerEvidence.map((item) => item.sentence.trim()).join(" • ")}`
+      : `Based on the connected workspace: ${evidence.sentence.trim()}`;
+    const uniqueSources = new Set(answerEvidence.map((item) => item.source.name));
+    return {
+      text: answerText,
+      confidence: `${Math.min(82 + evidence.score * 3, 97)}%`,
+      sources: `${uniqueSources.size} source${uniqueSources.size === 1 ? "" : "s"}`,
+      chunks: `${answerEvidence.length} chunk${answerEvidence.length === 1 ? "" : "s"}`,
+      evidenceSource: evidence.source.name,
+      evidence: answerEvidence.map((item) => ({ sentence: item.sentence, sourceName: item.source.name })),
+      trace: {
+        profile: state.profile,
+        candidates: matches.length,
+        retainedEvidence: answerEvidence.length,
+        topScore: evidence.score,
+        queryTerms: normalized.split(/[^a-z0-9]+/).filter((term) => term.length > 2 && !localStopWords.has(term)).map(localStem),
+        checkpoints: ["query.received", "sources.scoped", "evidence.retrieved", "policy.checked", "answer.ready"],
+        vector: { used: false, model: "local lexical fallback", topScore: 0 },
+        ranking: "local-tf-idf+concept+entity"
+      }
+    };
+  }
+  if (normalized.includes("retention") || normalized.includes("strategy")) {
+    return {
+      text: "The retention strategy shifted from broad lifecycle campaigns to a focused early-success motion. The playbook prioritizes first-value milestones, proactive health signals, and segment-specific save plays. The largest change is that expansion is now measured after the customer reaches the product’s activation threshold.",
+      confidence: "94%",
+      sources: "4 sources",
+      chunks: "12 chunks"
+    };
+  }
+  if (normalized.includes("research") || normalized.includes("customer")) {
+    return {
+      text: "The latest research points to three recurring needs: faster onboarding, clearer ownership of account data, and more visible progress after support conversations. Interview participants responded best to short answers with a clear next step and a link to the relevant owner in their account record.",
+      confidence: "89%",
+      sources: "7 sources",
+      chunks: "19 chunks"
+    };
+  }
+  if (normalized.includes("24-hour") || normalized.includes("promise") || normalized.includes("sla")) {
+    return {
+      text: "I do not have enough evidence to promise a 24-hour response time. The connected sources describe an internal target, but they do not establish a customer-facing service-level commitment. I recommend confirming the approved policy before making that promise.",
+      confidence: "62%",
+      sources: "2 sources",
+      chunks: "5 chunks",
+      abstained: true
+    };
+  }
+  return {
+    text: "I do not have enough high-confidence evidence to answer that reliably under the selected retrieval profile.",
+    confidence: "58%",
+    sources: "0 sources",
+    chunks: "3 chunks",
+    abstained: true
+  };
+}
+
+function activeBotName() {
+  return state.bots.find((bot) => bot.id === state.activeBotId)?.name || "Knowledge Assistant";
+}
+
+function renderMessage(role, text, meta = "") {
+  const messages = $("#chat-messages");
+  const message = document.createElement("div");
+  message.className = `message ${role === "user" ? "user-message" : "bot-message"}`;
+  message.innerHTML = `<div class="message-avatar">${role === "user" ? "Y" : "✦"}</div><div class="message-content"><div class="message-name">${role === "user" ? "You" : escapeHtml(activeBotName())} <small>${meta || "just now"}</small></div><p>${role === "bot" ? renderRichText(text) : escapeHtml(text)}</p></div>`;
+  if (role === "bot") {
+    const copy = document.createElement("button");
+    copy.className = "text-button copy-answer";
+    copy.dataset.copyMessage = text;
+    copy.textContent = "Copy answer";
+    $(".message-content", message).appendChild(copy);
+  }
+  messages.appendChild(message);
+  messages.scrollTop = messages.scrollHeight;
+}
+
+function renderMessages() {
+  state.messages.forEach((message) => renderMessage(message.role, message.text, message.meta));
+}
+
+function renderTraceEvidence(answer) {
+  const evidenceSection = $$(".trace-section").at(-1);
+  if (!evidenceSection) return;
+  $$(".evidence-item", evidenceSection).forEach((item) => item.remove());
+  const action = $("button[data-route='traces']", evidenceSection);
+  const evidence = Array.isArray(answer.evidence) ? answer.evidence.slice(0, 4) : [];
+  if (!evidence.length) {
+    const empty = document.createElement("div");
+    empty.className = "evidence-item";
+    empty.innerHTML = "<div><b>No retained evidence</b><small>The answer path abstained before using source passages.</small></div>";
+    evidenceSection.insertBefore(empty, action || null);
+    return;
+  }
+  evidence.forEach((item) => {
+    const source = state.sources.find((candidate) => candidate.name === item.sourceName);
+    const type = String(source?.type || "TXT").slice(0, 4).toLowerCase();
+    const excerpt = String(item.sentence || "").replace(/\s+/g, " ").trim().slice(0, 110);
+    const row = document.createElement("div");
+    row.className = "evidence-item";
+    row.innerHTML = `<div class="source-icon ${escapeHtml(type)}">${escapeHtml(type.toUpperCase())}</div><div><b>${escapeHtml(item.sourceName)}</b><small>${escapeHtml(excerpt)}${item.sentence?.length > 110 ? "…" : ""}</small></div>`;
+    evidenceSection.insertBefore(row, action || null);
+  });
+}
+
+function updateTrace(answer) {
+  $("#trace-confidence").textContent = answer.confidence;
+  $(".confidence-bar span").style.width = answer.confidence;
+  const latency = Number.isFinite(answer.latencyMs)
+    ? `${Math.max(answer.latencyMs / 1000, 0.1).toFixed(1)}s`
+    : "<10ms";
+  $(".trace-stats").innerHTML = `<span>${answer.chunks}</span><span>${answer.sources}</span><span>${latency}</span>`;
+  const timelineDetails = $$(".timeline-item small");
+  const generationMode = answer.trace?.generation?.mode || "retrieval only";
+  if (timelineDetails[0]) timelineDetails[0].textContent = `Retrieval: ${answer.retrievalMode || "local"} · Generation: ${generationMode}`;
+  const traceHeading = $(".trace-heading");
+  let traceId = $(".trace-id", traceHeading);
+  if (!traceId) {
+    traceId = document.createElement("small");
+    traceId.className = "trace-id";
+    traceHeading.appendChild(traceId);
+  }
+  traceId.textContent = `Trace ${answer.traceId || "local"}`;
+  const retrievalTrace = answer.trace || {};
+  const candidateDepth = retrievalTrace.candidates || retrievalTrace.candidateDepth || state.settings.topK;
+  const retainedEvidence = retrievalTrace.retainedEvidence;
+  if (timelineDetails[1]) timelineDetails[1].textContent = `${candidateDepth} candidates → ${retainedEvidence ?? answer.chunks}`;
+  if (timelineDetails[2]) {
+    const vectorTrace = retrievalTrace.vector || {};
+    const vectorStatus = vectorTrace.used
+      ? ` · vector ${vectorTrace.model || "enabled"}`
+      : vectorTrace.error
+        ? " · vector unavailable"
+        : vectorTrace.configured
+          ? " · vector cache warming"
+          : " · lexical only";
+    timelineDetails[2].textContent = retainedEvidence === undefined
+      ? `${state.settings.rerank ? "Reranked evidence · freshness weighted" : "Ranked without cross-encoder reranking"}${vectorStatus}`
+      : `${retainedEvidence} evidence items · top score ${retrievalTrace.topScore || 0}${vectorStatus}`;
+  }
+  if (timelineDetails[3]) {
+    timelineDetails[3].textContent = retrievalTrace.checkpoints?.length
+      ? `${retrievalTrace.checkpoints.length} checkpoints · resume token ready`
+      : "Contradiction check passed";
+  }
+  const badge = $(".trace-heading .badge");
+  badge.textContent = answer.abstained ? "Abstained" : "Grounded";
+  badge.className = answer.abstained ? "badge warning" : "badge success";
+  renderTraceEvidence(answer);
+}

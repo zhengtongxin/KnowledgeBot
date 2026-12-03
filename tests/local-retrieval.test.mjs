@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
+import { loadAppSource } from "./helpers/load-app.mjs";
 
-const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
+const app = await loadAppSource();
 const start = app.indexOf("function localStem");
 const end = app.indexOf("function activeBotName");
 assert.ok(start >= 0 && end > start, "Local retrieval implementation was not found");

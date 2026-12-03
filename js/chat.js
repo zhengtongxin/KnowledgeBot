@@ -1,0 +1,455 @@
+async function requestServerAnswer(question, traceId, timeoutMs = 28000, sources = state.sources, messages = state.messages) {
+  const controller = new AbortController();
+  const timeout = new Promise((_, reject) => {
+    const timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error("Retrieval timed out"));
+    }, timeoutMs);
+    timer.unref?.();
+  });
+  const request = fetch("/api/retrieve", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    signal: controller.signal,
+    body: JSON.stringify({
+      question,
+      messages: messages.slice(-8),
+      sources: sources.filter((source) => source.content).slice(0, 25),
+      profile: state.profile,
+      topK: state.settings.topK,
+      traceId,
+      policy: {
+        mode: state.settings.guardrailMode,
+        piiRedaction: state.settings.piiRedaction,
+        useGptOss: state.settings.useGptOss
+      }
+    })
+  });
+  const response = await Promise.race([request, timeout]);
+  if (!response.ok) throw new Error(`Retrieval failed with ${response.status}`);
+  const remote = await response.json();
+  return { ...remote, text: remote.text || remote.answer, traceId: remote.traceId || traceId, retrievalMode: "server" };
+}
+
+async function handleQuestion(question) {
+  const clean = question.trim();
+  if (!clean) return;
+  const queryId = ++state.querySequence;
+  const submitButton = $(".send-button");
+  const chatForm = $("#chat-form");
+  if (submitButton) {
+    submitButton.disabled = true;
+    submitButton.textContent = "…";
+    submitButton.setAttribute("aria-label", "Retrieving answer");
+  }
+  chatForm.dataset.busy = "true";
+  renderMessage("user", clean);
+  const loading = document.createElement("div");
+  loading.className = "message bot-message";
+  loading.innerHTML = `<div class="message-avatar">✦</div><div class="message-content"><div class="message-name">${escapeHtml(activeBotName())} <small>retrieving evidence</small></div><p>Searching the workspace and checking the evidence...</p></div>`;
+  $("#chat-messages").appendChild(loading);
+  $("#chat-messages").scrollTop = $("#chat-messages").scrollHeight;
+  const traceId = globalThis.crypto?.randomUUID?.() || `kb_${Date.now().toString(36)}`;
+  const activeBot = state.bots.find((bot) => bot.id === state.activeBotId);
+  const scopedSources = Array.isArray(activeBot?.sourceIds)
+    ? state.sources.filter((source) => activeBot.sourceIds.includes(source.id))
+    : state.sources;
+  const conversationQuestions = state.messages.filter((message) => message.role === "user").slice(-2).map((message) => message.text);
+  // Answer this question on its own; fall back to earlier turns only for a
+  // follow-up that cannot be answered alone (mirrors api/retrieve.js).
+  const localAnswer = () => {
+    const standalone = answerFor(clean, scopedSources);
+    const followUpCue = /^\s*(and|also|but|so|then|what about|how about)\b|\b(he|him|his|she|hers|they|them|their|theirs|it|its|that|those|these|there|same)\b/i;
+    const isFollowUp = clean.split(/\s+/).length <= 3 || followUpCue.test(clean);
+    if (!standalone.abstained || !conversationQuestions.length || !isFollowUp) return standalone;
+    const followUp = answerFor([...conversationQuestions, clean].join("\n"), scopedSources);
+    return followUp.abstained ? standalone : followUp;
+  };
+  let answer = localAnswer();
+  answer.traceId = traceId;
+  const searchableSources = scopedSources.filter((source) => source.content).slice(0, 25);
+  if (state.settings.serverRetrieval !== false && searchableSources.length) {
+    try {
+      answer = await requestServerAnswer(clean, traceId, 28000, scopedSources, state.messages);
+    } catch {
+      answer = localAnswer();
+      answer.traceId = traceId;
+      answer.retrievalMode = "local fallback";
+    }
+  } else {
+    answer.retrievalMode = "local";
+  }
+  const confidence = Number.parseInt(answer.confidence, 10);
+  if (state.profile === "recall") {
+    if (!answer.abstained) answer.confidence = `${Math.min(confidence + 2, 98)}%`;
+  }
+  if (state.profile === "precision" && confidence < 85) {
+    answer.text = "I do not have enough high-confidence evidence to answer that reliably under Precision mode. Try adding a more specific source or switching to Balanced retrieval.";
+    answer.confidence = "58%";
+    answer.abstained = true;
+  }
+  state.messages.push({ role: "user", text: clean, meta: "just now" });
+  recordTrace(clean, answer);
+  saveState();
+  loading.remove();
+  setTimeout(() => {
+    const meta = answer.abstained ? "abstained" : "grounded answer";
+    renderMessage("bot", answer.text, meta);
+    state.messages.push({ role: "bot", text: answer.text, meta });
+    saveState();
+    if (queryId === state.querySequence) {
+      queueReview(clean, answer);
+      updateTrace(answer);
+      renderLiveData();
+      showToast(answer.abstained ? "Trace saved · insufficient evidence" : "Trace saved · answer grounded");
+      if (submitButton) {
+        submitButton.disabled = false;
+        submitButton.textContent = "↑";
+        submitButton.setAttribute("aria-label", "Send question");
+      }
+      chatForm.dataset.busy = "false";
+    }
+  }, 160);
+}
+
+function setProfile(profile, notify = true, persist = true) {
+  state.profile = profile;
+  if (persist) saveState();
+  const data = profileData[profile];
+  $$("#profile-control button").forEach((button) => button.classList.toggle("selected", button.dataset.profile === profile));
+  $("#profile-score").textContent = data.score;
+  $("#profile-title").textContent = data.title;
+  $("#profile-copy").textContent = data.copy;
+  $("#profile-meter").style.width = data.meter;
+  $("#recall-value").textContent = data.recall;
+  $("#precision-value").textContent = data.precision;
+  $("#latency-value").textContent = data.latency;
+  const chatProfile = $("#chat-profile-select");
+  if (chatProfile) chatProfile.value = profile;
+  if (notify) showToast(`${data.title} selected`);
+}
+
+function addChatProfileControl() {
+  const heading = $(".trace-heading");
+  if (!heading) return;
+  const label = document.createElement("label");
+  label.className = "trace-profile-control";
+  label.innerHTML = `<span>Retrieval profile</span><select id="chat-profile-select" aria-label="Retrieval profile"><option value="recall">Recall</option><option value="balanced">Balanced</option><option value="precision">Precision</option></select>`;
+  heading.insertBefore(label, $(".badge", heading));
+  const select = $("#chat-profile-select", label);
+  select.value = state.profile;
+  select.addEventListener("change", () => setProfile(select.value));
+}
+
+function addSourceFilterControl() {
+  const header = $(".source-panel .panel-header");
+  if (!header) return;
+  const input = document.createElement("input");
+  input.className = "source-filter";
+  input.type = "search";
+  input.placeholder = "Filter sources";
+  input.setAttribute("aria-label", "Filter sources");
+  input.addEventListener("input", () => {
+    const query = input.value.toLowerCase();
+    syncSourceFilter(input.value, false);
+    $$("#source-list .source-row").forEach((row) => {
+      row.hidden = !row.textContent.toLowerCase().includes(query);
+    });
+  });
+  header.appendChild(input);
+  const initialFilter = new URL(window.location.href).searchParams.get("source") || "";
+  input.value = initialFilter;
+  if (initialFilter) {
+    syncSourceFilter(initialFilter, false);
+    const query = initialFilter.toLowerCase();
+    $$("#source-list .source-row").forEach((row) => {
+      row.hidden = !row.textContent.toLowerCase().includes(query);
+    });
+  }
+}
+
+function updateUploadLimits() {
+  const hint = $("#dropzone p");
+  if (hint) hint.textContent = "Text formats are read locally · 25MB prototype limit · first 200K characters indexed";
+}
+
+async function updateStorageUsage(target) {
+  if (!target) return;
+  try {
+    const estimate = await navigator.storage?.estimate?.();
+    const usedMb = (estimate?.usage || 0) / (1024 * 1024);
+    const quotaMb = (estimate?.quota || 0) / (1024 * 1024);
+    const format = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+    target.textContent = `Local storage: ${format.format(usedMb)} MB used of ${format.format(quotaMb)} MB available`;
+  } catch {
+    target.textContent = "Local storage usage unavailable";
+  }
+}
+
+function openSearch() {
+  if ($("#search-backdrop")) return;
+  const backdrop = document.createElement("div");
+  backdrop.className = "search-backdrop";
+  backdrop.id = "search-backdrop";
+  backdrop.innerHTML = `<div class="search-dialog" role="dialog" aria-modal="true" aria-label="Command palette"><div class="search-input-wrap"><span>⌕</span><input id="global-search" placeholder="Search pages and actions..." autocomplete="off" /><kbd>ESC</kbd></div><div class="search-results"><button data-search-route="overview">Overview <small>Workspace health and activity</small></button><button data-search-route="knowledge">Knowledge <small>Upload and connect sources</small></button><button data-search-route="chat">Ask the assistant <small>Open grounded chat preview</small></button><button data-search-route="evaluations">Evaluations <small>Measure retrieval and answers</small></button><button data-search-route="traces">Traces <small>Inspect evidence and latency</small></button><button data-search-route="docs">Architecture & docs <small>Read the product spec</small></button></div><div class="search-foot"><span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>↵</kbd> open</span></div></div>`;
+  document.body.appendChild(backdrop);
+  trapFocus(backdrop);
+  $$("[data-search-route]", backdrop).forEach((item) => {
+    if (item.tagName !== "BUTTON") return;
+    const link = document.createElement("a");
+    link.href = `#${item.dataset.searchRoute}`;
+    link.dataset.searchRoute = item.dataset.searchRoute;
+    link.innerHTML = item.innerHTML;
+    item.replaceWith(link);
+  });
+  updateFormMetadata();
+  enhanceStaticAccessibility();
+  const results = $(".search-results", backdrop);
+  state.sources.slice(0, 6).forEach((source) => {
+    const button = document.createElement("a");
+    button.href = "#knowledge";
+    button.dataset.searchRoute = "knowledge";
+    const name = document.createElement("span");
+    name.textContent = source.name;
+    const meta = document.createElement("small");
+    meta.textContent = `Uploaded source · ${source.status}`;
+    button.append(name, meta);
+    results.appendChild(button);
+  });
+  const input = $("#global-search", backdrop);
+  const items = $$("[data-search-route]", backdrop);
+  const empty = document.createElement("div");
+  empty.className = "search-empty";
+  empty.textContent = "No matching pages or sources";
+  $(".search-results", backdrop).appendChild(empty);
+  let activeIndex = 0;
+  const setActive = (index) => {
+    const visible = items.filter((item) => !item.hidden);
+    if (!visible.length) return;
+    activeIndex = (index + visible.length) % visible.length;
+    items.forEach((item) => item.classList.remove("active"));
+    visible[activeIndex].classList.add("active");
+    visible[activeIndex].scrollIntoView({ block: "nearest" });
+  };
+  input.focus();
+  input.addEventListener("input", () => {
+    const query = input.value.toLowerCase();
+    items.forEach((button) => {
+      button.hidden = !button.textContent.toLowerCase().includes(query);
+    });
+    empty.hidden = items.some((button) => !button.hidden);
+    setActive(0);
+  });
+  input.addEventListener("keydown", (event) => {
+    const visible = items.filter((item) => !item.hidden);
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActive(activeIndex + 1);
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActive(activeIndex - 1);
+    }
+    if (event.key === "Enter" && visible[activeIndex]) {
+      event.preventDefault();
+      navigate(visible[activeIndex].dataset.searchRoute);
+      backdrop.remove();
+    }
+  });
+  backdrop.addEventListener("click", (event) => {
+    if (event.target === backdrop) backdrop.remove();
+    const button = event.target.closest("[data-search-route]");
+    if (button) {
+      if (button.tagName === "A") event.preventDefault();
+      navigate(button.dataset.searchRoute);
+      backdrop.remove();
+    }
+  });
+  setActive(0);
+}
+
+function openSettings() {
+  if ($("#settings-backdrop")) return;
+  const backdrop = document.createElement("div");
+  backdrop.className = "search-backdrop";
+  backdrop.id = "settings-backdrop";
+  backdrop.innerHTML = `<div class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title"><button class="modal-close" data-close-settings>×</button><div class="eyebrow">Retrieval controls</div><h2 id="settings-title">Shape the answer path.</h2><p>These controls map directly to the production retrieval profile.</p><div class="settings-form"><label class="setting-row"><span>Candidate depth</span><select id="setting-topk"><option value="12">12 · fast</option><option value="24">24 · balanced</option><option value="48">48 · deep</option></select></label><label class="toggle-row"><span><b>Cross-encoder reranking</b><small>Reorder evidence before generation.</small></span><input id="setting-rerank" type="checkbox" /></label><label class="toggle-row"><span><b>Abstain on weak evidence</b><small>Prefer a clear boundary over a guess.</small></span><input id="setting-abstain" type="checkbox" /></label></div><button class="primary-button full" data-save-settings>Save retrieval settings →</button><button class="secondary-button full" data-export-workspace>Export local workspace</button><button class="secondary-button full" data-import-workspace>Import workspace</button><input id="workspace-import" type="file" accept="application/json" hidden /><button class="danger-button full" data-clear-local>Clear all local data</button></div>`;
+  document.body.appendChild(backdrop);
+  trapFocus(backdrop);
+  updateFormMetadata();
+  enhanceStaticAccessibility();
+  $("#setting-topk", backdrop).value = String(state.settings.topK);
+  $("#setting-rerank", backdrop).checked = state.settings.rerank;
+  $("#setting-abstain", backdrop).checked = state.settings.abstain;
+  const settingsForm = $(".settings-form", backdrop);
+  const serverLabel = document.createElement("label");
+  serverLabel.className = "toggle-row";
+  serverLabel.innerHTML = `<span><b>Server-side retrieval</b><small>Process query text and uploaded text ephemerally in the Vercel retrieval function.</small></span><input id="setting-server-retrieval" type="checkbox" />`;
+  settingsForm.appendChild(serverLabel);
+  $("#setting-server-retrieval", backdrop).checked = state.settings.serverRetrieval !== false;
+  const guardrailLabel = document.createElement("label");
+  guardrailLabel.className = "setting-row";
+  guardrailLabel.innerHTML = `<span>Gateway policy</span><select id="setting-guardrail-mode"><option value="enforce">Enforce guardrails</option><option value="log-only">Log-only mode</option></select>`;
+  settingsForm.appendChild(guardrailLabel);
+  $("#setting-guardrail-mode", backdrop).value = state.settings.guardrailMode || "enforce";
+  const piiLabel = document.createElement("label");
+  piiLabel.className = "toggle-row";
+  piiLabel.innerHTML = `<span><b>PII redaction</b><small>Redact emails, phone numbers, IDs and secrets before retrieval.</small></span><input id="setting-pii-redaction" type="checkbox" />`;
+  settingsForm.appendChild(piiLabel);
+  $("#setting-pii-redaction", backdrop).checked = state.settings.piiRedaction !== false;
+  const gptOssLabel = document.createElement("label");
+  gptOssLabel.className = "toggle-row";
+  gptOssLabel.innerHTML = `<span><b>GPT-OSS generation</b><small>Use open-weights GPT-OSS for answer generation when the enterprise provider is configured.</small></span><input id="setting-use-gptoss" type="checkbox" />`;
+  settingsForm.appendChild(gptOssLabel);
+  $("#setting-use-gptoss", backdrop).checked = state.settings.useGptOss !== false;
+  updateFormMetadata();
+  const storageUsage = document.createElement("div");
+  storageUsage.className = "storage-usage";
+  storageUsage.id = "storage-usage";
+  storageUsage.textContent = "Calculating local storage usage…";
+  settingsForm.appendChild(storageUsage);
+  updateStorageUsage(storageUsage);
+  const importInput = $("#workspace-import", backdrop);
+  backdrop.addEventListener("click", (event) => {
+    if (event.target === backdrop || event.target.closest("[data-close-settings]")) backdrop.remove();
+    if (event.target.closest("[data-save-settings]")) {
+      state.settings = {
+        topK: Number($("#setting-topk", backdrop).value),
+        rerank: $("#setting-rerank", backdrop).checked,
+        abstain: $("#setting-abstain", backdrop).checked,
+        serverRetrieval: $("#setting-server-retrieval", backdrop).checked,
+        guardrailMode: $("#setting-guardrail-mode", backdrop).value,
+        piiRedaction: $("#setting-pii-redaction", backdrop).checked,
+        useGptOss: $("#setting-use-gptoss", backdrop).checked
+      };
+      saveState();
+      backdrop.remove();
+      showToast("Retrieval settings saved");
+    }
+    if (event.target.closest("[data-clear-local]")) {
+      confirmDestructive(
+        "Clear all local data?",
+        "This permanently removes uploaded sources, chat history, and saved retrieval settings from this browser.",
+        "Clear Everything",
+        () => {
+          localStorage.removeItem(workspaceStateKey());
+          clearSourceContents().finally(() => window.location.reload());
+        }
+      );
+    }
+    if (event.target.closest("[data-export-workspace]")) {
+      downloadFile("knowledgebot-workspace.json", JSON.stringify({
+        exportedAt: new Date().toISOString(),
+        profile: state.profile,
+        sources: state.sources,
+        messages: state.messages,
+        messagesByBot: { ...state.messagesByBot, [state.activeBotId]: state.messages },
+        bots: state.bots,
+        activeBotId: state.activeBotId,
+        reviews: state.reviews,
+        goldenCases: state.goldenCases,
+        sourceCount: state.sourceCount,
+        settings: state.settings
+      }, null, 2), "application/json");
+      showToast("Workspace backup downloaded");
+    }
+    if (event.target.closest("[data-import-workspace]")) importInput.click();
+  });
+  importInput.addEventListener("change", async () => {
+    const file = importInput.files[0];
+    if (!file) return;
+    if (file.size > 25 * 1024 * 1024) {
+      showToast("Workspace backup exceeds the 25MB import limit");
+      importInput.value = "";
+      return;
+    }
+    try {
+      const imported = JSON.parse(await file.text());
+      if (!Array.isArray(imported.sources) || !Array.isArray(imported.messages)) throw new Error("Invalid backup");
+      const normalized = normalizeWorkspaceBackup(imported);
+      state.profile = normalized.profile;
+      state.sources = normalized.sources;
+      state.messages = normalized.messages;
+      state.messagesByBot = normalized.messagesByBot;
+      state.bots = normalized.bots;
+      state.activeBotId = normalized.activeBotId;
+      state.reviews = normalized.reviews;
+      state.goldenCases = normalized.goldenCases;
+      state.sourceCount = normalized.sourceCount;
+      state.settings = normalized.settings;
+      saveState();
+      await Promise.all(state.sources.filter((source) => source.content).map((source) => (
+        saveSourceContent(source).catch(() => { state.databaseAvailable = false; })
+      )));
+      window.location.reload();
+    } catch {
+      showToast("Import failed · invalid workspace backup");
+    }
+  });
+}
+
+function downloadFile(filename, content, type) {
+  const blob = new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 500);
+}
+
+function exportReport() {
+  const report = {
+    generatedAt: new Date().toISOString(),
+    workspace: state.workspaceName,
+    ...traceMetrics(),
+    answersBySource: Object.fromEntries(answersBySource()),
+    goldenCases: state.goldenCases.length,
+    lastEvaluation: state.lastEvaluation || null
+  };
+  downloadFile("knowledgebot-evaluation-report.json", JSON.stringify(report, null, 2), "application/json");
+  showToast("Evaluation report downloaded");
+}
+
+function exportTraces() {
+  const rows = [
+    ["Time", "Question", "Profile", "Confidence", "Latency (ms)", "Status", "Retrieval", "Sources"],
+    ...state.traceLog.map((trace) => [trace.at, trace.question, trace.profile, trace.confidence, trace.latencyMs ?? "", trace.abstained ? "Abstained" : "Grounded", trace.mode, (trace.sources || []).join("; ")])
+  ];
+  const cell = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+  downloadFile("knowledgebot-traces.csv", rows.map((row) => row.map(cell).join(",")).join("\n"), "text/csv");
+  showToast("Trace export downloaded");
+}
+
+function addChatClearControl() {
+  const button = document.createElement("button");
+  button.className = "secondary-button compact";
+  button.dataset.action = "clear-chat";
+  button.textContent = "Clear chat";
+  $(".chat-header-actions")?.prepend(button);
+}
+
+function addAccessibilityEnhancements() {
+  const main = $(".main-content");
+  main.id = "main-content";
+  main.tabIndex = -1;
+  const skip = document.createElement("button");
+  skip.className = "skip-link";
+  skip.textContent = "Skip to content";
+  skip.addEventListener("click", () => main.focus());
+  document.body.prepend(skip);
+  $("#toast")?.setAttribute("aria-live", "polite");
+  $("#chat-messages")?.setAttribute("aria-live", "polite");
+  const pipeline = $(".pipeline");
+  if (pipeline) {
+    pipeline.tabIndex = 0;
+    pipeline.setAttribute("role", "region");
+    pipeline.setAttribute("aria-label", "Knowledge processing pipeline");
+  }
+  const architectureMap = $(".architecture-map");
+  if (architectureMap) {
+    architectureMap.tabIndex = 0;
+    architectureMap.setAttribute("role", "region");
+    architectureMap.setAttribute("aria-label", "KnowledgeBot architecture pipeline");
+  }
+}
