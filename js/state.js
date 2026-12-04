@@ -75,6 +75,10 @@ function workspaceStateKey(workspaceId = state.workspaceId) {
   return workspaceId === "default" ? STORAGE_KEY : `knowledgebot-workspace-${workspaceId}-v1`;
 }
 
+// Source text in IndexedDB is keyed by source id in the default workspace and
+// "<workspaceId>:<id>" elsewhere. Never touch another workspace's key: a backup
+// imported into a new workspace keeps its source ids, so the bare id there is
+// the default workspace's copy of the same source.
 function sourceStorageKey(sourceId) {
   return state.workspaceId === "default" ? String(sourceId) : `${state.workspaceId}:${sourceId}`;
 }
@@ -187,7 +191,7 @@ async function hydrateSourceContents() {
     database.close();
     state.sources.forEach((source) => {
       const key = sourceStorageKey(source.id);
-      if (!source.content && (entries.has(key) || entries.has(source.id))) source.content = entries.get(key) ?? entries.get(source.id);
+      if (!source.content && entries.has(key)) source.content = entries.get(key);
     });
   } catch {
     state.databaseAvailable = false;
@@ -200,7 +204,6 @@ async function deleteSourceContent(sourceId) {
     await new Promise((resolve, reject) => {
       const transaction = database.transaction(SOURCE_STORE, "readwrite");
       transaction.objectStore(SOURCE_STORE).delete(sourceStorageKey(sourceId));
-      transaction.objectStore(SOURCE_STORE).delete(String(sourceId));
       transaction.oncomplete = resolve;
       transaction.onerror = () => reject(transaction.error);
     });
@@ -218,7 +221,6 @@ async function clearSourceContents() {
       const store = transaction.objectStore(SOURCE_STORE);
       state.sources.forEach((source) => {
         store.delete(sourceStorageKey(source.id));
-        store.delete(String(source.id));
       });
       transaction.oncomplete = resolve;
       transaction.onerror = () => reject(transaction.error);

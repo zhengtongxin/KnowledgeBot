@@ -109,7 +109,8 @@ function phraseBonus(question, sentence) {
   const query = question.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const normalized = sentence.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   if (query.length > 8 && normalized.includes(query)) return 5;
-  const questionBigrams = query.split(" ").slice(0, -1).map((word, index, words) => `${word} ${words[index + 1]}`);
+  const words = query.split(" ");
+  const questionBigrams = words.slice(0, -1).map((word, index) => `${word} ${words[index + 1]}`);
   return questionBigrams.reduce((bonus, bigram) => bonus + (normalized.includes(bigram) ? 1.25 : 0), 0);
 }
 
@@ -263,8 +264,14 @@ const INSTRUCTION_HEADING = /^(response|answer|answering|assistant|bot|chatbot)\
 
 // A bare heading: short, no sentence punctuation, no numbers. Headings label
 // sections; they are not facts and should never be cited as evidence.
+// A delimited record is never a heading, however short: a table row (cells
+// separated by tabs, as DOCX tables are extracted, or a "| a | b |" row) or a
+// CSV row ("South,Ben Lim,Johor office") is data.
+const DELIMITED_ROW = /\t|^\||,\S/;
+
 function isHeading(line) {
   if (/^#{1,6}\s/.test(line)) return true;
+  if (DELIMITED_ROW.test(line)) return false;
   return !/[.!?:;]$/.test(line) && !/\d/.test(line) && line.split(/\s+/).length <= 6;
 }
 

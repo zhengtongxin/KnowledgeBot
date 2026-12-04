@@ -107,3 +107,13 @@ node tests/request-guard.test.mjs
 node tests/conversation-generation.test.mjs
 node tests/cold-start-pronouns.test.mjs
 ```
+
+### Browser end-to-end smoke test (local only)
+
+`tests/e2e/` drives the real app in Chrome against the real `api/` handlers. It is not part of CI, which has no browser. It needs Node, Python Playwright (`pip install playwright`) and Chrome or Chromium (`CHROME_PATH` to choose one), with ports 4173 and 4199 free:
+
+```bash
+python3 tests/e2e/smoke.py
+```
+
+It starts `tests/e2e/server.mjs` (static files with the `vercel.json` headers, including the CSP, and `/api/*` routed to the handlers) twice: once with no model configured, and once with generation and embeddings pointed at `tests/e2e/fake-model.mjs`, a deterministic OpenAI-compatible stand-in. Each run loads the app with no console errors or CSP violations, uploads a TXT and a DOCX, asks answerable and unanswerable questions, reloads to check persistence and checks the 429 fallback label. It exits non-zero on failure. `node tests/e2e/server.mjs` alone serves the app on http://localhost:4173 for manual testing.

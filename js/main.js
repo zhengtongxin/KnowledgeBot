@@ -110,6 +110,7 @@ function setupInteractions() {
       closeModal();
       $("#search-backdrop")?.remove();
       $("#settings-backdrop")?.remove();
+      $("#source-viewer-backdrop")?.remove();
       $(".confirm-backdrop")?.remove();
     }
   });

@@ -40,4 +40,15 @@ assert.match(achievement.text, /40 hours per week to 5 hours per week/);
 const singleTerm = context.localRetrieval.answerFor("Avibe", [profileSource]);
 assert.match(singleTerm.text, /Avibe/);
 
-console.log("Local retrieval checks passed: colloquial role, build, achievement, and single-term fallback.");
+// Mirrors api/retrieve.js: tab-separated DOCX table rows and CSV rows are data, not headings.
+const tableSources = [{
+  name: "returns-handbook.docx",
+  content: "Returns operations handbook\nThe courier collects returns every Tuesday.\nRegion\tReturns warehouse\nJohor\tPasir Gudang warehouse\nPenang\tBayan Lepas warehouse"
+}, {
+  name: "regions.csv",
+  content: "region,manager,office\nNorth,Alice Tan,Kuala Lumpur office\nSouth,Ben Lim,Johor Bahru office"
+}];
+assert.match(context.localRetrieval.answerFor("Which warehouse is in Penang?", tableSources).text, /Bayan Lepas/);
+assert.match(context.localRetrieval.answerFor("Which office is in Kuala Lumpur?", tableSources).text, /Alice Tan/);
+
+console.log("Local retrieval checks passed: colloquial role, build, achievement, single-term fallback, table and CSV rows.");

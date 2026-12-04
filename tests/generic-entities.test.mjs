@@ -37,4 +37,21 @@ assert.doesNotMatch(instructions.answer, /friendly tone/, "Assistant-instruction
 const heading = retrieveEvidence("vendors", sources, { profile: "recall", topK: 24 });
 assert.ok(heading.evidence.every((item) => item.sentence !== "Vendors"), "Bare headings are not evidence");
 
-console.log("Generic entity checks passed: learned entities, acronyms, instruction sections, headings.");
+// Short delimited rows are data, not headings: a DOCX table row (tab-separated
+// cells) and a CSV row must stay searchable.
+const tables = [{
+  name: "returns-handbook.docx",
+  content: "Returns operations handbook\nThe courier collects returns every Tuesday.\nRegion\tReturns warehouse\nJohor\tPasir Gudang warehouse\nPenang\tBayan Lepas warehouse"
+}, {
+  name: "regions.csv",
+  content: "region,manager,office\nNorth,Alice Tan,Kuala Lumpur office\nSouth,Ben Lim,Johor Bahru office"
+}];
+assert.match(retrieveEvidence("Which warehouse is in Penang?", tables, { profile: "balanced", topK: 24 }).answer, /Bayan Lepas/);
+assert.match(retrieveEvidence("Which office is in Kuala Lumpur?", tables, { profile: "balanced", topK: 24 }).answer, /Alice Tan/);
+assert.ok(retrieveEvidence("operations handbook", tables, { profile: "recall", topK: 24 }).evidence.every((item) => item.sentence !== "Returns operations handbook"), "A bare title line is still a heading");
+
+// The question's last bigram counts as a phrase match too ("escalations go").
+const lastBigram = retrieveEvidence("Where do escalations go?", [{ name: "contacts.txt", content: "Escalations go to the duty manager within one business day." }], { profile: "balanced", topK: 24 });
+assert.match(lastBigram.answer, /duty manager/);
+
+console.log("Generic entity checks passed: learned entities, acronyms, instruction sections, headings, table and CSV rows, phrase bigrams.");

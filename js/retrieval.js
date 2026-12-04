@@ -78,7 +78,9 @@ function localSentences(content) {
     const line = rawLine.trim();
     if (!line) return;
     const isBullet = /^[-•]/.test(line);
-    const isHeading = /^#{1,6}\s/.test(line) || (!/[.!?:;]$/.test(line) && !/\d/.test(line) && line.split(/\s+/).length <= 6);
+    // A delimited record (tab-separated table row, "| a | b |" row, CSV row) is data, never a heading.
+    const isDelimitedRow = /\t|^\||,\S/.test(line);
+    const isHeading = /^#{1,6}\s/.test(line) || (!isDelimitedRow && !/[.!?:;]$/.test(line) && !/\d/.test(line) && line.split(/\s+/).length <= 6);
     if (!isBullet && isHeading) {
       inInstructionSection = instructionHeading.test(line.replace(/^#+\s*/, "").replace(/[*_`#]+/g, "").trim());
       return;
@@ -212,7 +214,7 @@ function renderMessage(role, text, meta = "") {
   const messages = $("#chat-messages");
   const message = document.createElement("div");
   message.className = `message ${role === "user" ? "user-message" : "bot-message"}`;
-  message.innerHTML = `<div class="message-avatar">${role === "user" ? "Y" : "✦"}</div><div class="message-content"><div class="message-name">${role === "user" ? "You" : escapeHtml(activeBotName())} <small>${meta || "just now"}</small></div><p>${role === "bot" ? renderRichText(text) : escapeHtml(text)}</p></div>`;
+  message.innerHTML = `<div class="message-avatar">${role === "user" ? "Y" : "✦"}</div><div class="message-content"><div class="message-name">${role === "user" ? "You" : escapeHtml(activeBotName())} <small>${escapeHtml(meta || "just now")}</small></div><p>${role === "bot" ? renderRichText(text) : escapeHtml(text)}</p></div>`;
   if (role === "bot") {
     const copy = document.createElement("button");
     copy.className = "text-button copy-answer";

@@ -235,16 +235,16 @@ function createGeneratedBot(prompt, existingId = "", sourceIds = null, name = ""
     createdAt: new Date().toISOString()
   };
   if (existingIndex >= 0) state.bots[existingIndex] = { ...state.bots[existingIndex], ...bot };
-  else {
-    state.messagesByBot[state.activeBotId] = state.messages;
-    state.messages = [];
-    state.bots.unshift(bot);
-  }
-  state.activeBotId = bot.id;
-  saveState();
+  else state.bots.unshift(bot);
+  const saved = state.bots.find((item) => item.id === bot.id);
+  // The saved bot becomes active. Switching files the current conversation
+  // under the bot it belongs to and loads this bot's own (empty when new);
+  // only the active bot's history may stay in state.messages.
+  if (state.activeBotId !== saved.id) switchBotConversation(saved);
+  else saveState();
   renderGeneratedBots();
-  updateChatBotIdentity(bot);
-  return bot;
+  updateChatBotIdentity(saved);
+  return saved;
 }
 
 function renderGeneratedBots() {

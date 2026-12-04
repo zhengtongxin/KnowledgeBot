@@ -319,7 +319,7 @@ function openModal(type = "knowledge", bot = null) {
     hint.textContent = "Choose the knowledge this assistant can retrieve from.";
     scope.append(title, hint);
     const selected = new Set(bot?.sourceIds || state.sources.map((source) => source.id));
-    state.sources.slice(0, 12).forEach((source) => {
+    state.sources.forEach((source) => {
       const label = document.createElement("label");
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
@@ -342,10 +342,25 @@ function closeModal() {
 }
 
 function trapFocus(container) {
+  const opener = document.activeElement;
+  const focusableIn = () => $$("button, a[href], input, select, textarea, [tabindex]:not([tabindex='-1'])", container)
+    .filter((element) => !element.disabled && element.offsetParent !== null);
+  // Move focus into the dialog, or Tab keeps walking the page behind it.
+  if (!container.contains(document.activeElement)) focusableIn()[0]?.focus();
+  // When the dialog is removed or hidden, give focus back to what opened it,
+  // unless focus has already moved on (for example into a follow-up dialog).
+  const observer = new MutationObserver(() => {
+    if (container.isConnected && !container.closest(".hidden")) return;
+    observer.disconnect();
+    const active = document.activeElement;
+    if ((!active || active === document.body || container.contains(active)) && opener?.isConnected) opener.focus();
+  });
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+  if (container.dataset.focusTrap) return;
+  container.dataset.focusTrap = "true";
   container.addEventListener("keydown", (event) => {
     if (event.key !== "Tab") return;
-    const focusable = $$("button, a[href], input, select, textarea, [tabindex]:not([tabindex='-1'])", container)
-      .filter((element) => !element.disabled && element.offsetParent !== null);
+    const focusable = focusableIn();
     if (!focusable.length) return;
     const first = focusable[0];
     const last = focusable[focusable.length - 1];

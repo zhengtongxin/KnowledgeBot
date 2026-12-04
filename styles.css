@@ -518,8 +518,8 @@ select:focus-visible {
 .quality-matrix span { color: var(--muted); padding: 6px 0; border-top: 1px solid var(--line); font-size: 11px; }
 .callout { padding: 17px; border-left: 3px solid var(--lime); background: rgba(200, 243, 107, .07); }
 .callout p { color: var(--muted); margin: 7px 0 0; line-height: 1.6; font-size: 12px; }
-.modal-backdrop { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 20px; background: rgba(2, 8, 15, .72); backdrop-filter: blur(12px); }
-.modal-backdrop, .search-backdrop, .confirm-backdrop { overscroll-behavior: contain; }
+.modal-backdrop { position: fixed; inset: 0; z-index: 10; display: grid; place-items: safe center; padding: 20px; background: rgba(2, 8, 15, .72); backdrop-filter: blur(12px); }
+.modal-backdrop, .search-backdrop, .confirm-backdrop { overscroll-behavior: contain; overflow-y: auto; }
 .modal-backdrop.hidden, .toast.hidden, .modal-options.hidden { display: none; }
 .modal { width: min(480px, 100%); padding: 27px; border: 1px solid var(--line-strong); border-radius: 19px; background: #102238; box-shadow: var(--shadow); position: relative; }
 .modal-close { position: absolute; top: 15px; right: 15px; border: 0; background: transparent; color: var(--dim); font-size: 23px; }
@@ -573,7 +573,7 @@ select:focus-visible {
   inset: 0;
   z-index: 40;
   display: grid;
-  place-items: center;
+  place-items: safe center;
   padding: 20px;
   background: rgba(2, 8, 15, .78);
   backdrop-filter: blur(12px);
