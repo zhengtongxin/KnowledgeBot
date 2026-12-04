@@ -217,6 +217,7 @@ async function initialize() {
   loadState();
   await hydrateSourceContents();
   await loadDemoWorkspace();
+  normalizeEmptySources();
   normalizeBrandCopy();
   addFDEPlaybookDocs();
   upgradeRouteLinks();

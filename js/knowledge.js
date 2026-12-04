@@ -1,3 +1,24 @@
+// Status and detail for a source with no extracted text (shared by addSource and load-time normalization).
+function emptySourceState(type) {
+  return {
+    status: "Stored",
+    detail: ["TXT", "DOCX"].includes(type) ? "Stored · no text found · not searchable" : `Stored · ${type} content is not read in this prototype · not searchable`
+  };
+}
+
+// Sources saved before "Stored" existed load as "Indexed" with no text. Run only
+// after every content load (IndexedDB hydration, demo workspace) has finished.
+function normalizeEmptySources() {
+  if (state.databaseAvailable === false) return;
+  let changed = false;
+  state.sources.forEach((source) => {
+    if (source.status !== "Indexed" || source.persistedInDb || String(source.content || "").trim()) return;
+    Object.assign(source, emptySourceState(source.type));
+    changed = true;
+  });
+  if (changed) saveState();
+}
+
 function addSource(name, type = "PDF", content = "") {
   state.sourceCount += 1;
   const wordCount = content.trim() ? content.trim().split(/\s+/).length : 0;
@@ -30,10 +51,12 @@ function addSource(name, type = "PDF", content = "") {
   renderSourceHealth();
   setTimeout(() => {
     // Only sources with extracted text are searchable; other formats are kept but not read in this prototype.
-    source.status = wordCount ? "Indexed" : "Stored";
-    source.detail = wordCount
-      ? `Indexed just now · ${wordCount.toLocaleString()} words${type === "DOCX" ? " extracted from DOCX" : ""} · ready to search`
-      : ["TXT", "DOCX"].includes(type) ? "Stored · no text found · not searchable" : `Stored · ${type} content is not read in this prototype · not searchable`;
+    if (wordCount) {
+      source.status = "Indexed";
+      source.detail = `Indexed just now · ${wordCount.toLocaleString()} words${type === "DOCX" ? " extracted from DOCX" : ""} · ready to search`;
+    } else {
+      Object.assign(source, emptySourceState(type));
+    }
     saveState();
     renderLiveData();
     const badge = $(".badge", row);

@@ -1,34 +1,82 @@
+const REQUEST_BODY_LIMIT = 3.5 * 1024 * 1024;
+
+function utf8Bytes(text) {
+  return new TextEncoder().encode(text).length;
+}
+
+// Trim the longest source contents first (a shared cap) so every source still
+// contributes and the JSON array fits the byte limit. Pure: no DOM or state.
+function fitSourcesToBudget(sources, limitBytes) {
+  const measure = (list) => utf8Bytes(JSON.stringify(list));
+  if (measure(sources) <= limitBytes) return { sources, trimmed: false };
+  const capped = (cap) => sources.map((source) => {
+    const content = String(source.content || "");
+    if (content.length <= cap) return source;
+    let next = content.slice(0, cap);
+    const last = next.charCodeAt(next.length - 1);
+    if (next.length > 1 && last >= 0xd800 && last <= 0xdbff) next = next.slice(0, -1);
+    return { ...source, content: next };
+  });
+  let low = 1;
+  let high = Math.max(1, ...sources.map((source) => String(source.content || "").length));
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (measure(capped(mid)) <= limitBytes) low = mid;
+    else high = mid - 1;
+  }
+  return { sources: capped(low), trimmed: true };
+}
+
+function serverFailureMode(error) {
+  if (error?.timedOut || error?.name === "AbortError") return "local fallback (server timed out)";
+  if (error?.status === 429) {
+    const header = String(error.retryAfter ?? "").trim();
+    const seconds = /^\d+$/.test(header) ? Number(header) : Math.ceil((Date.parse(header) - Date.now()) / 1000);
+    return Number.isFinite(seconds) && header ? `local fallback (rate limited, retry in ${Math.max(seconds, 1)}s)` : "local fallback (rate limited)";
+  }
+  if (error?.status === 413) return "local fallback (request too large)";
+  return "local fallback (server unavailable)";
+}
+
 async function requestServerAnswer(question, traceId, timeoutMs = 28000, sources = state.sources, messages = state.messages) {
   const controller = new AbortController();
   const timeout = new Promise((_, reject) => {
     const timer = setTimeout(() => {
       controller.abort();
-      reject(new Error("Retrieval timed out"));
+      reject(Object.assign(new Error("Retrieval timed out"), { timedOut: true }));
     }, timeoutMs);
     timer.unref?.();
   });
+  const payload = {
+    question,
+    messages: messages.slice(-8),
+    sources: sources.filter((source) => source.content).slice(0, 25),
+    profile: state.profile,
+    topK: state.settings.topK,
+    traceId,
+    policy: {
+      mode: state.settings.guardrailMode,
+      piiRedaction: state.settings.piiRedaction,
+      useGptOss: state.settings.useGptOss
+    }
+  };
+  let trimmed = false;
+  if (utf8Bytes(JSON.stringify(payload)) > REQUEST_BODY_LIMIT) {
+    const overhead = utf8Bytes(JSON.stringify({ ...payload, sources: [] }));
+    ({ sources: payload.sources, trimmed } = fitSourcesToBudget(payload.sources, REQUEST_BODY_LIMIT - overhead));
+  }
   const request = fetch("/api/retrieve", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     signal: controller.signal,
-    body: JSON.stringify({
-      question,
-      messages: messages.slice(-8),
-      sources: sources.filter((source) => source.content).slice(0, 25),
-      profile: state.profile,
-      topK: state.settings.topK,
-      traceId,
-      policy: {
-        mode: state.settings.guardrailMode,
-        piiRedaction: state.settings.piiRedaction,
-        useGptOss: state.settings.useGptOss
-      }
-    })
+    body: JSON.stringify(payload)
   });
   const response = await Promise.race([request, timeout]);
-  if (!response.ok) throw new Error(`Retrieval failed with ${response.status}`);
+  if (!response.ok) {
+    throw Object.assign(new Error(`Retrieval failed with ${response.status}`), { status: response.status, retryAfter: response.headers?.get?.("Retry-After") });
+  }
   const remote = await response.json();
-  return { ...remote, text: remote.text || remote.answer, traceId: remote.traceId || traceId, retrievalMode: "server" };
+  return { ...remote, text: remote.text || remote.answer, traceId: remote.traceId || traceId, retrievalMode: trimmed ? "server (sources trimmed to fit)" : "server" };
 }
 
 async function handleQuestion(question) {
@@ -71,10 +119,10 @@ async function handleQuestion(question) {
   if (state.settings.serverRetrieval !== false && searchableSources.length) {
     try {
       answer = await requestServerAnswer(clean, traceId, 28000, scopedSources, state.messages);
-    } catch {
+    } catch (error) {
       answer = localAnswer();
       answer.traceId = traceId;
-      answer.retrievalMode = "local fallback";
+      answer.retrievalMode = serverFailureMode(error);
     }
   } else {
     answer.retrievalMode = "local";

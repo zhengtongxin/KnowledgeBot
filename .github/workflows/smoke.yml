@@ -26,6 +26,7 @@ jobs:
       - run: node tests/model-provider.test.mjs
       - run: node tests/embedding-retrieve.test.mjs
       - run: node tests/local-retrieval.test.mjs
+      - run: node tests/request-budget.test.mjs
       - run: node tests/profile-retrieval.test.mjs
       - run: node tests/generic-entities.test.mjs
       - run: node tests/request-guard.test.mjs
