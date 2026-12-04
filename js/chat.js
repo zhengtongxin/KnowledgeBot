@@ -321,14 +321,12 @@ function openSettings() {
   const backdrop = document.createElement("div");
   backdrop.className = "search-backdrop";
   backdrop.id = "settings-backdrop";
-  backdrop.innerHTML = `<div class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title"><button class="modal-close" data-close-settings>×</button><div class="eyebrow">Retrieval controls</div><h2 id="settings-title">Shape the answer path.</h2><p>These controls map directly to the production retrieval profile.</p><div class="settings-form"><label class="setting-row"><span>Candidate depth</span><select id="setting-topk"><option value="12">12 · fast</option><option value="24">24 · balanced</option><option value="48">48 · deep</option></select></label><label class="toggle-row"><span><b>Cross-encoder reranking</b><small>Reorder evidence before generation.</small></span><input id="setting-rerank" type="checkbox" /></label><label class="toggle-row"><span><b>Abstain on weak evidence</b><small>Prefer a clear boundary over a guess.</small></span><input id="setting-abstain" type="checkbox" /></label></div><button class="primary-button full" data-save-settings>Save retrieval settings →</button><button class="secondary-button full" data-export-workspace>Export local workspace</button><button class="secondary-button full" data-import-workspace>Import workspace</button><input id="workspace-import" type="file" accept="application/json" hidden /><button class="danger-button full" data-clear-local>Clear all local data</button></div>`;
+  backdrop.innerHTML = `<div class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title"><button class="modal-close" data-close-settings>×</button><div class="eyebrow">Retrieval controls</div><h2 id="settings-title">Shape the answer path.</h2><p>These controls map directly to the production retrieval profile.</p><div class="settings-form"><label class="setting-row"><span>Candidate depth</span><select id="setting-topk"><option value="12">12 · fast</option><option value="24">24 · balanced</option><option value="48">48 · deep</option></select></label></div><button class="primary-button full" data-save-settings>Save retrieval settings →</button><button class="secondary-button full" data-export-workspace>Export local workspace</button><button class="secondary-button full" data-import-workspace>Import workspace</button><input id="workspace-import" type="file" accept="application/json" hidden /><button class="danger-button full" data-clear-local>Clear all local data</button></div>`;
   document.body.appendChild(backdrop);
   trapFocus(backdrop);
   updateFormMetadata();
   enhanceStaticAccessibility();
   $("#setting-topk", backdrop).value = String(state.settings.topK);
-  $("#setting-rerank", backdrop).checked = state.settings.rerank;
-  $("#setting-abstain", backdrop).checked = state.settings.abstain;
   const settingsForm = $(".settings-form", backdrop);
   const serverLabel = document.createElement("label");
   serverLabel.className = "toggle-row";
@@ -363,8 +361,6 @@ function openSettings() {
     if (event.target.closest("[data-save-settings]")) {
       state.settings = {
         topK: Number($("#setting-topk", backdrop).value),
-        rerank: $("#setting-rerank", backdrop).checked,
-        abstain: $("#setting-abstain", backdrop).checked,
         serverRetrieval: $("#setting-server-retrieval", backdrop).checked,
         guardrailMode: $("#setting-guardrail-mode", backdrop).value,
         piiRedaction: $("#setting-pii-redaction", backdrop).checked,
@@ -415,25 +411,37 @@ function openSettings() {
       const imported = JSON.parse(await file.text());
       if (!Array.isArray(imported.sources) || !Array.isArray(imported.messages)) throw new Error("Invalid backup");
       const normalized = normalizeWorkspaceBackup(imported);
-      state.profile = normalized.profile;
-      state.sources = normalized.sources;
-      state.messages = normalized.messages;
-      state.messagesByBot = normalized.messagesByBot;
-      state.bots = normalized.bots;
-      state.activeBotId = normalized.activeBotId;
-      state.reviews = normalized.reviews;
-      state.goldenCases = normalized.goldenCases;
-      state.sourceCount = normalized.sourceCount;
-      state.settings = normalized.settings;
-      saveState();
-      await Promise.all(state.sources.filter((source) => source.content).map((source) => (
-        saveSourceContent(source).catch(() => { state.databaseAvailable = false; })
-      )));
-      window.location.reload();
+      importInput.value = "";
+      confirmDestructive(
+        "Replace this workspace?",
+        `Importing replaces the ${state.sources.length} source${state.sources.length === 1 ? "" : "s"}, chatbots and conversations in “${escapeHtml(state.workspaceName)}” with the backup (${normalized.sources.length} source${normalized.sources.length === 1 ? "" : "s"}). This cannot be undone. To keep both, create a new workspace first and import there.`,
+        "Replace workspace",
+        () => applyWorkspaceBackup(normalized)
+      );
     } catch {
       showToast("Import failed · invalid workspace backup");
     }
   });
+}
+
+async function applyWorkspaceBackup(normalized) {
+  // Drop the replaced sources' stored text so it does not linger in IndexedDB.
+  await clearSourceContents().catch(() => {});
+  state.profile = normalized.profile;
+  state.sources = normalized.sources;
+  state.messages = normalized.messages;
+  state.messagesByBot = normalized.messagesByBot;
+  state.bots = normalized.bots;
+  state.activeBotId = normalized.activeBotId;
+  state.reviews = normalized.reviews;
+  state.goldenCases = normalized.goldenCases;
+  state.sourceCount = normalized.sourceCount;
+  state.settings = normalized.settings;
+  saveState();
+  await Promise.all(state.sources.filter((source) => source.content).map((source) => (
+    saveSourceContent(source).catch(() => { state.databaseAvailable = false; })
+  )));
+  window.location.reload();
 }
 
 function downloadFile(filename, content, type) {

@@ -327,6 +327,7 @@ function queueReview(question, answer) {
     status: "pending",
     profile: state.profile,
     evidenceSource: answer.evidenceSource || "",
+    abstained: Boolean(answer.abstained),
     createdAt: new Date().toISOString()
   });
   state.reviews = state.reviews.slice(0, 30);
@@ -491,7 +492,7 @@ function renderLiveData() {
 }
 
 // Re-run the golden questions against the local retriever and check each still
-// answers from the expected source.
+// answers from the expected source (or still abstains, for unanswerable ones).
 function runEvaluation() {
   if (!state.goldenCases.length) {
     showToast("No golden questions yet · use “Add to eval” in the review queue");
@@ -500,6 +501,8 @@ function runEvaluation() {
   const results = state.goldenCases.map((item) => {
     const answer = answerFor(item.question, state.sources);
     const sources = (answer.evidence || []).map((evidence) => evidence.sourceName);
+    // A question the sources cannot answer passes when the assistant still abstains.
+    if (item.expectAbstain) return Boolean(answer.abstained);
     return !answer.abstained && (!item.expectedSource || sources.includes(item.expectedSource));
   });
   const passed = results.filter(Boolean).length;

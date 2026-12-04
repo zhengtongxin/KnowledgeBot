@@ -68,13 +68,42 @@ function localMentions(entity, text) {
   return new RegExp(`\\b${entity.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(String(text || ""));
 }
 
+// Mirrors labelTableRows() in api/retrieve.js. A tab-separated table (how DOCX tables are extracted) starts with a header
+// row. A data row alone ("Johor\tPasir Gudang warehouse") does not say what its
+// cells mean, and the header row alone answers nothing, so each data row is
+// read as "Region: Johor; Returns warehouse: Pasir Gudang warehouse." and the
+// header row is dropped. Needs a header plus at least one row of equal width.
+function localLabelTableRows(content) {
+  const lines = String(content || "").split("\n");
+  const cellsOf = (line) => line.includes("\t") ? line.split("\t").map((cell) => cell.trim()) : null;
+  const output = [];
+  for (let index = 0; index < lines.length;) {
+    const header = cellsOf(lines[index]);
+    let end = index + 1;
+    if (header && header.length > 1 && header.every(Boolean)) {
+      while (end < lines.length && cellsOf(lines[end])?.length === header.length) end += 1;
+    }
+    if (end - index < 2) {
+      output.push(lines[index]);
+      index += 1;
+      continue;
+    }
+    for (let row = index + 1; row < end; row += 1) {
+      const pairs = cellsOf(lines[row]).map((cell, column) => cell ? `${header[column]}: ${cell}` : "").filter(Boolean);
+      if (pairs.length) output.push(`${pairs.join("; ")}.`);
+    }
+    index = end;
+  }
+  return output.join("\n");
+}
+
 // Mirrors sentencesFor() in api/retrieve.js: headings label sections and are
 // never evidence, and sections that instruct the assistant are skipped.
 function localSentences(content) {
   const instructionHeading = /^(response|answer|answering|assistant|bot|chatbot)\s+(policy|policies|instructions|rules|guidelines)$/i;
   const sentences = [];
   let inInstructionSection = false;
-  String(content || "").split(/\n+/).forEach((rawLine) => {
+  localLabelTableRows(content).split(/\n+/).forEach((rawLine) => {
     const line = rawLine.trim();
     if (!line) return;
     const isBullet = /^[-•]/.test(line);
@@ -91,10 +120,19 @@ function localSentences(content) {
   return sentences;
 }
 
+// Overview questions ("who is Alex") may be answered from any sentence about the subject.
+const localGenericQuestionTerms = new Set(["use", "mean", "know", "say", "describe", "explain"]);
+const localSynthesisIntent = /\b(who is|tell me about|background|experience|career|current|now|today|job|working|role|position|what did .* (build|do|achieve)|what .* (build|achieve)|what roles|what technologies|how did)\b/i;
+
 function findTextEvidenceList(question, sources = state.sources) {
   const terms = question.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2 && !localStopWords.has(term)).map(localStem);
   const entityTerms = localQuestionEntities(question, sources);
   if (!terms.length) return [];
+  // Mirrors api/retrieve.js: for a specific question, a sentence that only
+  // shares the subject's name with it is not evidence.
+  const entityStems = new Set(entityTerms.map(localStem));
+  const contentTerms = terms.filter((term) => !entityStems.has(term) && !localGenericQuestionTerms.has(term));
+  const requireContentMatch = !localSynthesisIntent.test(question) && contentTerms.length > 0 && entityStems.size > 0;
   const matches = [];
   sources.forEach((source) => {
     if (!source.content) return;
@@ -102,6 +140,8 @@ function findTextEvidenceList(question, sources = state.sources) {
       const normalized = sentence.toLowerCase();
       const normalizedStems = normalized.split(/[^a-z0-9]+/).filter(Boolean).map(localStem);
       const normalizedTokens = new Set(normalizedStems);
+      const matchesTerm = (term) => [term, ...(localConceptVariants[term] || []).map(localStem)].some((variant) => normalizedTokens.has(variant));
+      if (requireContentMatch && !contentTerms.some(matchesTerm)) return;
       const totalScore = terms.reduce((total, term) => {
         const variants = [term, ...(localConceptVariants[term] || []).map(localStem)];
         return total + (variants.some((variant) => normalizedTokens.has(variant)) ? 1 : 0);
@@ -141,7 +181,7 @@ function answerFor(question, sources = state.sources) {
   const matches = findTextEvidenceList(question, sources);
   const evidence = matches[0];
   if (evidence) {
-    const wantsSynthesis = /\b(who is|tell me about|background|experience|career|current|now|today|job|working|role|position|what did .* (build|do|achieve)|what .* (build|achieve)|what roles|what technologies|how did)\b/i.test(question);
+    const wantsSynthesis = localSynthesisIntent.test(question);
     const requestedEntities = localQuestionEntities(question, sources);
     const scopedMatches = requestedEntities.length
       ? matches.filter((item) => requestedEntities.some((entity) => localMentions(entity, item.sentence) || localMentions(entity, item.source.name)))
@@ -170,31 +210,6 @@ function answerFor(question, sources = state.sources) {
         vector: { used: false, model: "local lexical fallback", topScore: 0 },
         ranking: "local-tf-idf+concept+entity"
       }
-    };
-  }
-  if (normalized.includes("retention") || normalized.includes("strategy")) {
-    return {
-      text: "The retention strategy shifted from broad lifecycle campaigns to a focused early-success motion. The playbook prioritizes first-value milestones, proactive health signals, and segment-specific save plays. The largest change is that expansion is now measured after the customer reaches the product’s activation threshold.",
-      confidence: "94%",
-      sources: "4 sources",
-      chunks: "12 chunks"
-    };
-  }
-  if (normalized.includes("research") || normalized.includes("customer")) {
-    return {
-      text: "The latest research points to three recurring needs: faster onboarding, clearer ownership of account data, and more visible progress after support conversations. Interview participants responded best to short answers with a clear next step and a link to the relevant owner in their account record.",
-      confidence: "89%",
-      sources: "7 sources",
-      chunks: "19 chunks"
-    };
-  }
-  if (normalized.includes("24-hour") || normalized.includes("promise") || normalized.includes("sla")) {
-    return {
-      text: "I do not have enough evidence to promise a 24-hour response time. The connected sources describe an internal target, but they do not establish a customer-facing service-level commitment. I recommend confirming the approved policy before making that promise.",
-      confidence: "62%",
-      sources: "2 sources",
-      chunks: "5 chunks",
-      abstained: true
     };
   }
   return {
@@ -286,7 +301,7 @@ function updateTrace(answer) {
           ? " · vector cache warming"
           : " · lexical only";
     timelineDetails[2].textContent = retainedEvidence === undefined
-      ? `${state.settings.rerank ? "Reranked evidence · freshness weighted" : "Ranked without cross-encoder reranking"}${vectorStatus}`
+      ? `Ranked by term, concept and entity match${vectorStatus}`
       : `${retainedEvidence} evidence items · top score ${retrievalTrace.topScore || 0}${vectorStatus}`;
   }
   if (timelineDetails[3]) {

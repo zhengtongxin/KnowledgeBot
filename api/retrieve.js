@@ -47,6 +47,8 @@ const PROFILE_CONCEPT_VARIANTS = {
   achieve: ["achieved", "outcome", "result", "impact"]
 };
 const CONCEPT_VARIANTS = { ...GENERIC_CONCEPT_VARIANTS, ...PROFILE_CONCEPT_VARIANTS };
+// Words that ask "what about X" without naming a property of X.
+const GENERIC_QUESTION_TERMS = new Set(["use", "mean", "know", "say", "describe", "explain"]);
 const CONCEPT_LOOKUP = Object.entries(CONCEPT_VARIANTS).reduce((lookup, [canonical, variants]) => {
   if (!lookup[canonical]) lookup[canonical] = canonical;
   variants.forEach((variant) => {
@@ -275,10 +277,39 @@ function isHeading(line) {
   return !/[.!?:;]$/.test(line) && !/\d/.test(line) && line.split(/\s+/).length <= 6;
 }
 
+// A tab-separated table (how DOCX tables are extracted) starts with a header
+// row. A data row alone ("Johor\tPasir Gudang warehouse") does not say what its
+// cells mean, and the header row alone answers nothing, so each data row is
+// read as "Region: Johor; Returns warehouse: Pasir Gudang warehouse." and the
+// header row is dropped. Needs a header plus at least one row of equal width.
+function labelTableRows(content) {
+  const lines = String(content || "").split("\n");
+  const cellsOf = (line) => line.includes("\t") ? line.split("\t").map((cell) => cell.trim()) : null;
+  const output = [];
+  for (let index = 0; index < lines.length;) {
+    const header = cellsOf(lines[index]);
+    let end = index + 1;
+    if (header && header.length > 1 && header.every(Boolean)) {
+      while (end < lines.length && cellsOf(lines[end])?.length === header.length) end += 1;
+    }
+    if (end - index < 2) {
+      output.push(lines[index]);
+      index += 1;
+      continue;
+    }
+    for (let row = index + 1; row < end; row += 1) {
+      const pairs = cellsOf(lines[row]).map((cell, column) => cell ? `${header[column]}: ${cell}` : "").filter(Boolean);
+      if (pairs.length) output.push(`${pairs.join("; ")}.`);
+    }
+    index = end;
+  }
+  return output.join("\n");
+}
+
 function sentencesFor(content) {
   const sentences = [];
   let inInstructionSection = false;
-  for (const rawLine of String(content || "").split(/\n+/)) {
+  for (const rawLine of labelTableRows(content).split(/\n+/)) {
     const line = rawLine.trim();
     if (!line) continue;
     const isBullet = /^\s*[-•]/.test(rawLine);
@@ -386,6 +417,18 @@ function retrieveEvidence(question, sources, options = {}) {
   const intentQuestion = typeof options.intentQuestion === "string" && options.intentQuestion ? options.intentQuestion : question;
   const knownEntities = corpusEntities(sources);
   const entities = focusEntities(questionEntities(intentQuestion, knownEntities), knownEntities);
+  const wantsReport = /\b(summar(y|ize)|report|overview|compare|analysis)\b/i.test(intentQuestion);
+  const wantsSynthesis = wantsReport || /\b(who is|tell me about|background|experience|career|current|now|today|job|working|role|position|what did .* (build|do|achieve|study)|what .* (build|achieve|study)|what roles|what technologies|what tools|how did)\b/i.test(intentQuestion);
+  // A sentence that only shares the subject's name with the question says
+  // nothing about what was asked ("What is Alex's favourite food?" vs "Alex
+  // founded the company"). For a specific question, evidence must match at
+  // least one term that is not an entity name to count as an extractive answer.
+  // Such sentences still reach the model as context, which makes the final
+  // call. Overview questions ("who is Alex", "what do we use Zendesk for") and
+  // strong vector matches are exempt.
+  const entityStems = new Set(questionEntities(intentQuestion, knownEntities).map(stemToken));
+  const contentTerms = termsFor(intentQuestion).filter((term) => !entityStems.has(term) && !GENERIC_QUESTION_TERMS.has(term));
+  const requireContentMatch = !wantsSynthesis && contentTerms.length > 0 && entityStems.size > 0;
 
   for (const source of sources) {
     if (!source || typeof source.content !== "string") continue;
@@ -416,24 +459,23 @@ function retrieveEvidence(question, sources, options = {}) {
       if (sourceName.toLowerCase().includes(normalizedQuestion)) rawScore += 1;
       rawScore += entityBonus(entities, sentence, knownEntities.aliases);
       const vectorScore = cosineSimilarity(options.queryEmbedding, source.embedding);
+      const entityOnly = requireContentMatch && vectorScore < 0.72 && !contentTerms.some((term) => conceptOccurrences(tokens, term));
       const queryCoverage = matchedTermCount / Math.max(terms.length, 1);
       rawScore += vectorScore * 2.2 * (0.35 + queryCoverage * 0.65);
       rawScore *= provenanceWeight;
       const score = rawScore / Math.pow(Math.max(tokens.length, 8), 0.35);
-      if (rawScore > 0) candidates.push({ sentence, sourceName, score, rawScore, provenanceWeight, queryCoverage, vectorScore, position, sourceSentences });
+      if (rawScore > 0) candidates.push({ sentence, sourceName, score, rawScore, entityOnly, provenanceWeight, queryCoverage, vectorScore, position, sourceSentences });
     }
   }
 
   candidates.sort((left, right) => right.score - left.score);
-  const thresholdEvidence = candidates.slice(0, topK).filter((item) => (
+  const thresholdEvidence = candidates.slice(0, topK).filter((item) => !item.entityOnly && (
     item.rawScore >= threshold || (item.queryCoverage >= 0.5 && item.rawScore >= threshold * 0.75)
   ));
   const vectorFallback = candidates.filter((item) => item.vectorScore >= 0.72).slice(0, 3);
   const evidence = thresholdEvidence.length ? thresholdEvidence : vectorFallback;
   const best = evidence[0] || null;
   const weak = !best;
-  const wantsReport = /\b(summar(y|ize)|report|overview|compare|analysis)\b/i.test(intentQuestion);
-  const wantsSynthesis = wantsReport || /\b(who is|tell me about|background|experience|career|current|now|today|job|working|role|position|what did .* (build|do|achieve|study)|what .* (build|achieve|study)|what roles|what technologies|what tools|how did)\b/i.test(intentQuestion);
   const synthesisPool = candidates.slice(0, Math.max(topK, 12)).filter((item) => item.rawScore >= threshold * 0.5);
   const answerEvidence = dedupeAnswerEvidence(
     selectAnswerEvidence(wantsSynthesis ? synthesisPool : evidence, {

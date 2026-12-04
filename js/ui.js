@@ -107,11 +107,14 @@ function normalizeWorkspaceBackup(imported) {
     confidence: String(review?.confidence || "0%").slice(0, 8),
     status: ["pending", "approved", "dismissed"].includes(review?.status) ? review.status : "pending",
     profile: ["recall", "balanced", "precision"].includes(review?.profile) ? review.profile : "balanced",
+    evidenceSource: String(review?.evidenceSource || "").slice(0, 160),
+    abstained: Boolean(review?.abstained),
     createdAt: String(review?.createdAt || new Date().toISOString())
   })) : [];
   const goldenCases = Array.isArray(imported.goldenCases) ? imported.goldenCases.slice(0, 500).map((item) => ({
     question: String(item?.question || "").slice(0, 240),
     expectedSource: String(item?.expectedSource || "").slice(0, 160),
+    expectAbstain: Boolean(item?.expectAbstain),
     profile: ["recall", "balanced", "precision"].includes(item?.profile) ? item.profile : "balanced",
     createdAt: String(item?.createdAt || new Date().toISOString())
   })).filter((item) => item.question) : [];

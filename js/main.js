@@ -50,7 +50,8 @@ function setupInteractions() {
     if (action === "golden") {
       state.goldenCases.unshift({
         question: review.question,
-        expectedSource: review.evidenceSource || "",
+        expectedSource: review.abstained ? "" : review.evidenceSource || "",
+        expectAbstain: Boolean(review.abstained),
         profile: review.profile,
         createdAt: review.reviewedAt
       });
