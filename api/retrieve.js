@@ -2,6 +2,7 @@ const {
   DEFAULT_EMBEDDING_MODEL,
   embedBatchWithOpenSource,
   generateWithGptOss,
+  hasPromptStructureLeak,
   hasUnsupportedGenderedPronouns,
   rewriteWithoutGenderedPronouns
 } = require("../lib/model-provider");
@@ -519,7 +520,18 @@ function looksLikeFollowUp(question) {
 // The model decides whether the passages actually answer the question, so its
 // verdict - not the retrieval score alone - sets abstention and confidence.
 function applyGeneratedAnswer(result, generated, contextEvidence) {
-  const { text, insufficient } = parseGeneratedAnswer(generated.text);
+  const { text, insufficient, malformed } = parseGeneratedAnswer(generated.text);
+  if (malformed) {
+    // The model reproduced prompt structure instead of answering (see
+    // parseGeneratedAnswer). Keep the extractive answer and verdict.
+    result.trace.generation = {
+      mode: "deterministic-fallback",
+      reason: "Model output contained prompt markup",
+      model: generated.model,
+      usage: generated.usage
+    };
+    return;
+  }
   const retrievalWeak = result.abstained;
   result.answer = text;
   result.trace.generation = {
@@ -548,15 +560,33 @@ function applyGeneratedAnswer(result, generated, contextEvidence) {
 }
 
 const INSUFFICIENT_MARKER = /^\s*INSUFFICIENT_EVIDENCE\s*:?\s*/i;
+// The marker on a later line ("answer...\nINSUFFICIENT_EVIDENCE: ...") breaks
+// the one-line abstention format; the model itself said evidence is missing.
+const INSUFFICIENT_MARKER_ANY_LINE = /(^|\n)[ \t]*INSUFFICIENT_EVIDENCE\b[ \t]*:?[ \t]*/i;
+const INSUFFICIENT_MARKER_ANY_LINE_ALL = new RegExp(INSUFFICIENT_MARKER_ANY_LINE.source, "gi");
 const INSUFFICIENT_PHRASES = /\b(evidence|sources?|passages?|information provided|provided (evidence|information))\b[^.]*\b(does not|doesn't|do not|don't)\b[^.]*\b(contain|include|mention|say|cover|answer)|\b(don't|do not|cannot|can't) (have|find)\b[^.]*\b(evidence|information)\b/i;
 
+// Deterministic checks on model output. None looks at topic words, so a
+// legitimate answer about, say, a security policy is never refused:
+// - malformed: the output contains our own <passage>/<question> markup or a
+//   chat-template token. Those cannot come from quoting a document (every "<"
+//   that could start one is neutralized before passages are sent), so the
+//   model echoed prompt structure, e.g. a forged passage list.
+// - the abstention marker counts at the start of the output or at the start of
+//   any later line, and is never shown to the user.
 function parseGeneratedAnswer(raw) {
   const value = String(raw || "").trim();
+  const fallbackReason = "The connected sources do not contain enough evidence to answer that.";
+  if (hasPromptStructureLeak(value)) return { text: "", insufficient: false, malformed: true };
   if (INSUFFICIENT_MARKER.test(value)) {
-    const reason = value.replace(INSUFFICIENT_MARKER, "").trim();
-    return { text: reason || "The connected sources do not contain enough evidence to answer that.", insufficient: true };
+    const reason = value.replace(INSUFFICIENT_MARKER, "").replace(INSUFFICIENT_MARKER_ANY_LINE_ALL, "$1").trim();
+    return { text: reason || fallbackReason, insufficient: true, malformed: false };
   }
-  return { text: value, insufficient: INSUFFICIENT_PHRASES.test(value) && value.length < 400 };
+  if (INSUFFICIENT_MARKER_ANY_LINE.test(value)) {
+    const stripped = value.replace(INSUFFICIENT_MARKER_ANY_LINE_ALL, "$1").trim();
+    return { text: stripped || fallbackReason, insufficient: true, malformed: false };
+  }
+  return { text: value, insufficient: INSUFFICIENT_PHRASES.test(value) && value.length < 400, malformed: false };
 }
 
 function embeddingBudgetMs() {
