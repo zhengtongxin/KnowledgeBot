@@ -572,6 +572,8 @@ function withTimeout(promise, ms, message) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+const RETRIEVAL_PROFILES = ["recall", "balanced", "precision"];
+
 async function handler(request, response) {
   if (request.method !== "POST") {
     response.setHeader("Allow", "POST");
@@ -607,7 +609,7 @@ async function handler(request, response) {
     const redacted = piiRedaction ? redactSensitive(rawContent) : { value: rawContent, redactions: 0 };
     redactions += redacted.redactions;
     return {
-      name: typeof source.name === "string" ? source.name : "Untitled source",
+      name: typeof source.name === "string" ? source.name.slice(0, 200) : "Untitled source",
       content: policyMode === "enforce" ? redacted.value : rawContent,
       embedding: Array.isArray(source.embedding) ? source.embedding.slice(0, 4096) : undefined,
       context: source.context && typeof source.context === "object" ? {
@@ -651,7 +653,15 @@ async function handler(request, response) {
       embeddingError = error.message || "Embedding unavailable";
     }
   }
-  const retrievalOptions = { ...body, queryEmbedding, embeddingModel, intentQuestion: question };
+  // Only the options retrieveEvidence reads, coerced and bounded; nothing else
+  // from the request body reaches it.
+  const retrievalOptions = {
+    profile: RETRIEVAL_PROFILES.includes(body.profile) ? body.profile : "balanced",
+    topK: Math.max(1, Math.min(Math.floor(Number(body.topK)) || 24, 48)),
+    queryEmbedding,
+    embeddingModel,
+    intentQuestion: question
+  };
   // Answer the current question on its own first. Earlier turns are added only
   // when that fails, which is what a real follow-up ("when did they start?")
   // looks like; otherwise they would steer an unrelated new question.

@@ -31,3 +31,4 @@ jobs:
       - run: node tests/request-guard.test.mjs
       - run: node tests/conversation-generation.test.mjs
       - run: node tests/cold-start-pronouns.test.mjs
+      - run: node tests/backend-hardening.test.mjs
