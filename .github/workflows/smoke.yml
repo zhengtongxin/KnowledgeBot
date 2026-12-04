@@ -33,3 +33,4 @@ jobs:
       - run: node tests/cold-start-pronouns.test.mjs
       - run: node tests/backend-hardening.test.mjs
       - run: node tests/prompt-injection.test.mjs
+      - run: node tests/docx-extract.test.mjs

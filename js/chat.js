@@ -170,7 +170,7 @@ function addSourceFilterControl() {
 
 function updateUploadLimits() {
   const hint = $("#dropzone p");
-  if (hint) hint.textContent = "Text formats are read locally · 25MB prototype limit · first 200K characters indexed";
+  if (hint) hint.textContent = "TXT, MD, CSV, JSON and DOCX are read locally and searchable · PDF, images and audio are stored but not searchable yet · 25MB limit · first 200K characters indexed";
 }
 
 async function updateStorageUsage(target) {

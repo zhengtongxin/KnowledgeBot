@@ -29,14 +29,17 @@ function addSource(name, type = "PDF", content = "") {
   updateSuggestions();
   renderSourceHealth();
   setTimeout(() => {
-    source.status = "Indexed";
-    source.detail = wordCount ? `Indexed just now · ${wordCount.toLocaleString()} words · ready to search` : "Indexed just now · ready to search";
+    // Only sources with extracted text are searchable; other formats are kept but not read in this prototype.
+    source.status = wordCount ? "Indexed" : "Stored";
+    source.detail = wordCount
+      ? `Indexed just now · ${wordCount.toLocaleString()} words${type === "DOCX" ? " extracted from DOCX" : ""} · ready to search`
+      : ["TXT", "DOCX"].includes(type) ? "Stored · no text found · not searchable" : `Stored · ${type} content is not read in this prototype · not searchable`;
     saveState();
     renderLiveData();
     const badge = $(".badge", row);
     if (badge) {
-      badge.textContent = "Indexed";
-      badge.className = "badge success";
+      badge.textContent = source.status;
+      badge.className = `badge ${wordCount ? "success" : "warning"}`;
       $("small", row).textContent = source.detail;
     }
   }, 1700);
@@ -395,7 +398,7 @@ function renderLiveData() {
   }
   const progress = $("#ingestion-progress");
   if (progress) {
-    const indexed = sources.filter((source) => source.status !== "Processing").length;
+    const indexed = sources.filter((source) => source.status !== "Processing" && source.status !== "Stored").length;
     const percent = sources.length ? Math.round((indexed / sources.length) * 100) : 0;
     progress.innerHTML = `<div><b>Indexing</b><small>${sources.length ? `${indexed} of ${sources.length} sources ready to search` : "No sources yet"}</small></div><span class="progress-label">${percent}%</span><div class="progress-bar"><span style="width:${percent}%"></span></div>`;
   }
@@ -413,7 +416,7 @@ function renderLiveData() {
   const activity = $("#activity-list");
   if (activity) {
     activity.innerHTML = sources.length
-      ? sources.slice(0, 4).map((source) => `<div class="activity-item"><div class="source-icon ${escapeHtml(String(source.type || "TXT").toLowerCase())}">${escapeHtml(source.type || "TXT")}</div><div class="activity-main"><b>${escapeHtml(source.name)}</b><small>${escapeHtml(source.detail || "")}</small></div><span class="badge ${source.status === "Processing" ? "warning" : "success"}">${escapeHtml(source.status || "Indexed")}</span></div>`).join("")
+      ? sources.slice(0, 4).map((source) => `<div class="activity-item"><div class="source-icon ${escapeHtml(String(source.type || "TXT").toLowerCase())}">${escapeHtml(source.type || "TXT")}</div><div class="activity-main"><b>${escapeHtml(source.name)}</b><small>${escapeHtml(source.detail || "")}</small></div><span class="badge ${source.status === "Processing" || source.status === "Stored" ? "warning" : "success"}">${escapeHtml(source.status || "Indexed")}</span></div>`).join("")
       : `<div class="empty-state">Nothing indexed yet. Add a source in Knowledge and it will appear here.</div>`;
   }
 

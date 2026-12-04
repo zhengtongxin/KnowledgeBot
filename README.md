@@ -8,7 +8,8 @@ Live site: https://knowledgebot-studio.vercel.app
 
 - Workspace dashboard with knowledge activity and quality metrics
 - File upload and connector onboarding flows
-- Browser-side retrieval for uploaded `.txt`, `.md`, `.csv`, and `.json` content
+- Browser-side retrieval for uploaded `.txt`, `.md`, `.csv`, `.json` and `.docx` content (DOCX text is extracted locally, with no library)
+- PDF, image and audio uploads are stored and listed as "Stored · not searchable"; their content is not read yet
 - Ephemeral server-side retrieval API with local fallback
 - Persistent IndexedDB source storage with `localStorage` metadata fallback
 - Recall, Balanced, and Precision retrieval profiles
@@ -33,7 +34,7 @@ Open http://localhost:4173.
 
 ## Prototype boundary
 
-The deployed site is an interactive front-end prototype. Text files up to 25MB are read locally in the browser, with the first 200K characters indexed; heavier formats and production ingestion are simulated. The production target is documented in the site's Docs section:
+The deployed site is an interactive front-end prototype. Text and DOCX files up to 25MB are read locally in the browser, with the first 200K characters indexed. DOCX extraction (`js/docx.js`) reads body text, tables, hyperlinks, tracked insertions, footnotes and endnotes, skips headers, footers and deleted text, and stops decompressing after 8MB of XML. PDF, images and audio are stored but not read, so they are not searchable; OCR, transcription and production ingestion are not implemented in the prototype. The production target is documented in the site's Docs section:
 
 - Next.js and TypeScript
 - PostgreSQL with pgvector
@@ -96,6 +97,7 @@ for f in js/*.js; do node --check "$f"; done
 node tests/model-provider.test.mjs
 node tests/embedding-retrieve.test.mjs
 node tests/local-retrieval.test.mjs
+node tests/docx-extract.test.mjs
 node tests/api-retrieve.test.mjs
 node tests/profile-retrieval.test.mjs
 node tests/smoke.mjs

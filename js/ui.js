@@ -72,8 +72,8 @@ function normalizeWorkspaceBackup(imported) {
   const sources = imported.sources.map((source, index) => ({
     id: String(source?.id || `import-${Date.now().toString(36)}-${index}`),
     name: String(source?.name || `Imported source ${index + 1}`).slice(0, 160),
-    type: ["TXT", "PDF", "DB", "AUD", "API", "URL"].includes(source?.type) ? source.type : "TXT",
-    status: ["Processing", "Indexed", "Synced", "Live"].includes(source?.status) ? source.status : "Indexed",
+    type: ["TXT", "DOCX", "PDF", "IMG", "FILE", "DB", "AUD", "API", "URL"].includes(source?.type) ? source.type : "TXT",
+    status: ["Processing", "Indexed", "Stored", "Synced", "Live"].includes(source?.status) ? source.status : "Indexed",
     detail: String(source?.detail || "Imported from workspace backup").slice(0, 240),
     content: typeof source?.content === "string" ? source.content.slice(0, 200000) : "",
     persistedInDb: false,

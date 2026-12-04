@@ -134,33 +134,14 @@ function setupInteractions() {
     handleQuestion(button.dataset.question);
   });
   $("#file-input").addEventListener("change", async (event) => {
-    let accepted = 0;
-    for (const file of event.target.files) {
-      if (file.size > 25 * 1024 * 1024) {
-        showToast(`${file.name} exceeds the 25MB prototype limit`);
-        continue;
-      }
-      const readable = file.type.startsWith("text/") || /\.(txt|md|csv|json)$/i.test(file.name);
-      const content = readable ? await file.text() : "";
-      addSource(file.name, readable ? "TXT" : "PDF", content);
-      accepted += 1;
-    }
-    if (accepted) showToast(`${accepted} file${accepted === 1 ? "" : "s"} queued`);
+    const files = [...event.target.files];
     event.target.value = "";
+    await addUploadedFiles(files);
   });
   $("#dropzone").addEventListener("dragover", (event) => event.preventDefault());
-  $("#dropzone").addEventListener("drop", async (event) => {
+  $("#dropzone").addEventListener("drop", (event) => {
     event.preventDefault();
-    for (const file of event.dataTransfer.files) {
-      if (file.size > 25 * 1024 * 1024) {
-        showToast(`${file.name} exceeds the 25MB prototype limit`);
-        continue;
-      }
-      const readable = file.type.startsWith("text/") || /\.(txt|md|csv|json)$/i.test(file.name);
-      const content = readable ? await file.text() : "";
-      addSource(file.name, readable ? "TXT" : "PDF", content);
-    }
-    showToast("Accepted files queued for processing");
+    addUploadedFiles([...event.dataTransfer.files]);
   });
   $("#source-list").addEventListener("click", (event) => {
     const contextButton = event.target.closest("[data-source-context]");
@@ -187,6 +168,47 @@ function setupInteractions() {
       else window.location.reload();
     });
   });
+}
+
+function uploadType(file) {
+  if (/\.docx$/i.test(file.name) || file.type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") return "DOCX";
+  if (file.type.startsWith("text/") || /\.(txt|md|csv|json)$/i.test(file.name)) return "TXT";
+  if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) return "PDF";
+  if (file.type.startsWith("audio/")) return "AUD";
+  if (file.type.startsWith("image/")) return "IMG";
+  return "FILE";
+}
+
+// Shared by the file picker and drag-and-drop. Only text and DOCX are read; other formats are stored, not searchable.
+async function addUploadedFiles(files) {
+  let accepted = 0;
+  let storedOnly = 0;
+  const problems = [];
+  for (const file of files) {
+    if (file.size > 25 * 1024 * 1024) {
+      problems.push(`${file.name} exceeds the 25MB prototype limit`);
+      continue;
+    }
+    const type = uploadType(file);
+    let content = "";
+    try {
+      if (type === "DOCX") content = await extractDocxText(file);
+      else if (type === "TXT") content = await file.text();
+    } catch (error) {
+      problems.push(`${file.name} was not added: ${error.message}`);
+      continue;
+    }
+    addSource(file.name, type, content);
+    accepted += 1;
+    if (!content.trim()) storedOnly += 1;
+  }
+  const summary = [
+    accepted ? `${accepted} file${accepted === 1 ? "" : "s"} queued` : "",
+    storedOnly ? `${storedOnly} stored but not searchable` : "",
+    problems[0] || "",
+    problems.length > 1 ? `${problems.length - 1} more not added` : ""
+  ].filter(Boolean).join(" · ");
+  if (summary) showToast(summary);
 }
 
 async function initialize() {
