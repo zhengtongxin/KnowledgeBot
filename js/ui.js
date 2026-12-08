@@ -64,7 +64,12 @@ function normalizeMessages(messages) {
   return Array.isArray(messages) ? messages.slice(0, 500).map((message) => ({
     role: message?.role === "user" ? "user" : "bot",
     text: String(message?.text || "").slice(0, 20000),
-    meta: String(message?.meta || "restored").slice(0, 80)
+    meta: String(message?.meta || "restored").slice(0, 80),
+    at: Number.isFinite(Date.parse(message?.at)) ? String(message.at) : "",
+    sources: Array.isArray(message?.sources) ? message.sources.slice(0, 6).map((name) => String(name).slice(0, 200)) : [],
+    question: String(message?.question || "").slice(0, 2000),
+    traceId: String(message?.traceId || "").slice(0, 80),
+    confidence: String(message?.confidence || "").slice(0, 8)
   })).filter((message) => message.text) : [];
 }
 
@@ -115,6 +120,7 @@ function normalizeWorkspaceBackup(imported) {
     question: String(item?.question || "").slice(0, 240),
     expectedSource: String(item?.expectedSource || "").slice(0, 160),
     expectAbstain: Boolean(item?.expectAbstain),
+    lastPassed: typeof item?.lastPassed === "boolean" ? item.lastPassed : null,
     profile: ["recall", "balanced", "precision"].includes(item?.profile) ? item.profile : "balanced",
     createdAt: String(item?.createdAt || new Date().toISOString())
   })).filter((item) => item.question) : [];
@@ -287,15 +293,17 @@ function syncSourceFilter(value, updateHistory = true) {
 function openModal(type = "knowledge", bot = null) {
   const backdrop = $("#modal-backdrop");
   const isBot = type === "bot";
-  $("#modal-eyebrow").textContent = bot ? "Configure chatbot" : isBot ? "Generate chatbot" : "New knowledge base";
-  $("#modal-title").textContent = bot ? "Tune the answer job." : isBot ? "Describe the job your bot should do." : "Give your answer engine a home.";
-  $("#modal-copy").textContent = bot ? "Update the prompt and the bot will be regenerated from your workspace." : isBot ? "We will infer the right retrieval profile, source scope, and response style." : "Start with a name and a few sources. You can add more at any time.";
-  $("#modal-input").value = bot?.prompt || (isBot ? "Answer customer questions from our help center and account database." : "Customer knowledge");
+  $("#modal-eyebrow").textContent = bot?.id ? "Edit chatbot" : isBot ? "New chatbot" : "New knowledge base";
+  $("#modal-title").textContent = isBot ? "A chatbot is a name, a set of sources and a profile." : "Give your answer engine a home.";
+  $("#modal-copy").textContent = isBot ? "Each chatbot answers only from the sources you tick and keeps its own conversation." : "Start with a name and a few sources.";
+  $("#modal-input").value = bot?.prompt || (isBot ? "" : "Customer knowledge");
+  $("#modal-input").placeholder = isBot ? "e.g. Answers HR policy questions for new joiners" : "";
+  $("#modal-input").required = !isBot;
   const inputLabel = $("#modal-input").closest("label");
-  if (inputLabel?.firstChild?.nodeType === Node.TEXT_NODE) inputLabel.firstChild.textContent = isBot ? "What should this assistant do?" : "Knowledge base name";
+  if (inputLabel?.firstChild?.nodeType === Node.TEXT_NODE) inputLabel.firstChild.textContent = isBot ? "Description (optional)" : "Knowledge base name";
   $(".modal-options", backdrop)?.classList.toggle("hidden", isBot);
   const submitLabel = $("#modal-form button[type='submit']");
-  if (submitLabel) submitLabel.textContent = bot ? "Save changes →" : isBot ? "Generate chatbot →" : "Create knowledge base →";
+  if (submitLabel) submitLabel.textContent = bot?.id ? "Save changes →" : isBot ? "Create chatbot →" : "Create knowledge base →";
   $("#bot-name-field")?.remove();
   if (isBot) {
     const nameField = document.createElement("label");
@@ -304,10 +312,28 @@ function openModal(type = "knowledge", bot = null) {
     const nameInput = document.createElement("input");
     nameInput.id = "modal-bot-name";
     nameInput.maxLength = 80;
-    nameInput.placeholder = "Leave blank to name it from the description";
+    nameInput.placeholder = "e.g. HR Policy Assistant";
+    nameInput.required = true;
     nameInput.value = bot?.name || "";
     nameField.appendChild(nameInput);
     $("#modal-form").insertBefore(nameField, inputLabel);
+  }
+  $("#bot-profile-field")?.remove();
+  if (isBot) {
+    const profileField = document.createElement("label");
+    profileField.id = "bot-profile-field";
+    profileField.textContent = "Retrieval profile";
+    const select = document.createElement("select");
+    select.id = "modal-bot-profile";
+    [["recall", "Recall · answers on weaker matches"], ["balanced", "Balanced · needs a solid match"], ["precision", "Precision · answers only on strong evidence"]].forEach(([value, label]) => {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      select.appendChild(option);
+    });
+    select.value = bot?.profile || state.profile || "balanced";
+    profileField.appendChild(select);
+    $("#modal-form").insertBefore(profileField, $("#modal-form button[type='submit']"));
   }
   $("#modal-form").dataset.type = type;
   $("#modal-form").dataset.botId = bot?.id || "";
@@ -319,7 +345,7 @@ function openModal(type = "knowledge", bot = null) {
     const title = document.createElement("b");
     title.textContent = "Source scope";
     const hint = document.createElement("small");
-    hint.textContent = "Choose the knowledge this assistant can retrieve from.";
+    hint.textContent = state.sources.length ? "This chatbot answers only from the sources ticked here." : "No sources yet. Add one in Knowledge, then edit this chatbot to tick it.";
     scope.append(title, hint);
     const selected = new Set(bot?.sourceIds || state.sources.map((source) => source.id));
     state.sources.forEach((source) => {
@@ -337,7 +363,7 @@ function openModal(type = "knowledge", bot = null) {
   }
   backdrop.classList.remove("hidden");
   trapFocus($(".modal", backdrop));
-  setTimeout(() => $("#modal-input").focus(), 30);
+  setTimeout(() => ($("#modal-bot-name") || $("#modal-input")).focus(), 30);
 }
 
 function closeModal() {

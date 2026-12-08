@@ -19,17 +19,33 @@ function normalizeEmptySources() {
   if (changed) saveState();
 }
 
+// "Policy.txt" twice becomes "Policy.txt" and "Policy.txt (2)", so sources stay tellable apart.
+function uniqueSourceName(name) {
+  const taken = new Set(state.sources.map((source) => source.name));
+  if (!taken.has(name)) return name;
+  let index = 2;
+  while (taken.has(`${name} (${index})`)) index += 1;
+  return `${name} (${index})`;
+}
+
 function addSource(name, type = "PDF", content = "") {
+  name = uniqueSourceName(name);
   state.sourceCount += 1;
   const wordCount = content.trim() ? content.trim().split(/\s+/).length : 0;
   const source = {
     id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
     name,
     type,
-    status: "Processing",
-    detail: "Queued for extraction · just now",
-    content: content.slice(0, 200000)
+    content: content.slice(0, 200000),
+    addedAt: new Date().toISOString()
   };
+  // Text is already extracted by the time a source is added, so it is ready at once.
+  if (wordCount) {
+    source.status = "Indexed";
+    source.detail = `${wordCount.toLocaleString()} words${type === "DOCX" ? " extracted from DOCX" : ""} · added ${new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date())}`;
+  } else {
+    Object.assign(source, emptySourceState(type));
+  }
   source.originalSize = content.length;
   source.context = {
     owner: "Workspace owner",
@@ -43,29 +59,12 @@ function addSource(name, type = "PDF", content = "") {
   const list = $("#source-list");
   const row = document.createElement("div");
   row.className = "source-row";
-  row.innerHTML = `<div class="source-icon ${escapeHtml(type.toLowerCase())}">${escapeHtml(type)}</div><div><button type="button" class="source-name" data-view-source-id="${escapeHtml(source.id)}" title="View extracted text">${escapeHtml(name)}</button><small>${escapeHtml(source.detail)}</small></div><span class="badge warning">Processing</span><button class="source-delete" data-source-id="${escapeHtml(source.id)}" aria-label="Delete ${escapeHtml(name)}">×</button>`;
+  row.innerHTML = `<div class="source-icon ${escapeHtml(type.toLowerCase())}">${escapeHtml(type)}</div><div><button type="button" class="source-name" data-view-source-id="${escapeHtml(source.id)}" title="View extracted text">${escapeHtml(name)}</button><small>${escapeHtml(source.detail)}</small></div><span class="badge ${wordCount ? "success" : "warning"}">${escapeHtml(source.status)}</span><button class="source-delete" data-source-id="${escapeHtml(source.id)}" aria-label="Delete ${escapeHtml(name)}">×</button>`;
   list.prepend(row);
   addSourceContextButton(row, source);
   renderLiveData();
   updateSuggestions();
   renderSourceHealth();
-  setTimeout(() => {
-    // Only sources with extracted text are searchable; other formats are kept but not read in this prototype.
-    if (wordCount) {
-      source.status = "Indexed";
-      source.detail = `Indexed just now · ${wordCount.toLocaleString()} words${type === "DOCX" ? " extracted from DOCX" : ""} · ready to search`;
-    } else {
-      Object.assign(source, emptySourceState(type));
-    }
-    saveState();
-    renderLiveData();
-    const badge = $(".badge", row);
-    if (badge) {
-      badge.textContent = source.status;
-      badge.className = `badge ${wordCount ? "success" : "warning"}`;
-      $("small", row).textContent = source.detail;
-    }
-  }, 1700);
 }
 
 function renderSources() {
@@ -100,21 +99,22 @@ function renderSourceHealth() {
     page.appendChild(panel);
   }
   if (!state.sources.length) {
-    panel.innerHTML = `<div class="panel-header"><div><h2>Context health</h2><p>Provenance and data quality are prerequisites for trustworthy retrieval.</p></div><strong class="health-score">—</strong></div><div class="health-foot"><span>Add a source to see its provenance health.</span></div>`;
+    panel.innerHTML = `<div class="panel-header"><div><h2>Source records</h2><p>Sources with an authority level and review date are ranked more reliably. This shows how many are fully described.</p></div><strong class="health-score">—</strong></div><div class="health-foot"><span>Add a source to see its provenance health.</span></div>`;
     return;
   }
   const contexts = state.sources.map((source) => source.context || {});
   const complete = contexts.filter((context) => context.owner && context.authority && context.classification && context.reviewDate).length;
   const score = contexts.length ? Math.round((complete / contexts.length) * 100) : 100;
   const missingReview = contexts.filter((context) => !context.reviewDate).length;
-  panel.innerHTML = `<div class="panel-header"><div><h2>Context health</h2><p>Provenance and data quality are prerequisites for trustworthy retrieval.</p></div><strong class="health-score">${score}%</strong></div><div class="health-bar"><span style="width:${score}%"></span></div><div class="health-foot"><span>${complete}/${contexts.length || 0} sources fully attributed</span><span>${missingReview} review dates missing</span></div>`;
+  panel.innerHTML = `<div class="panel-header"><div><h2>Source records</h2><p>Sources with an authority level and review date are ranked more reliably. This shows how many are fully described.</p></div><strong class="health-score">${score}%</strong></div><div class="health-bar"><span style="width:${score}%"></span></div><div class="health-foot"><span>${complete}/${contexts.length || 0} sources fully attributed</span><span>${missingReview} review dates missing</span></div>`;
 }
 
 function addSourceContextButton(row, source) {
   const button = document.createElement("button");
   button.className = "source-context-button";
   button.dataset.sourceContext = source.id;
-  button.setAttribute("aria-label", `Edit context metadata for ${source.name}`);
+  button.setAttribute("aria-label", `Rename or edit details for ${source.name}`);
+  button.title = "Rename or edit details";
   button.textContent = "ⓘ";
   row.querySelector(".source-delete")?.insertAdjacentElement("beforebegin", button) || row.appendChild(button);
 }
@@ -126,7 +126,7 @@ function openSourceContextEditor(sourceId) {
   backdrop.className = "confirm-backdrop";
   backdrop.id = "context-backdrop";
   const context = source.context || {};
-  backdrop.innerHTML = `<div class="modal context-modal" role="dialog" aria-modal="true" aria-labelledby="context-title"><button class="modal-close" data-close-context>×</button><div class="eyebrow">Source provenance</div><h2 id="context-title">${escapeHtml(source.name)}</h2><p>Attribute this source so retrieval can weigh authority, freshness and data boundaries.</p><div class="context-form"><label>Owner<input id="context-owner" name="owner" autocomplete="off" value="${escapeHtml(context.owner || "")}" /></label><label>Authority<select id="context-authority" name="authority"><option value="authoritative">Authoritative</option><option value="approved">Approved</option><option value="draft">Draft</option><option value="deprecated">Deprecated</option></select></label><label>Classification<select id="context-classification" name="classification"><option value="public">Public</option><option value="internal">Internal</option><option value="confidential">Confidential</option><option value="restricted">Restricted</option></select></label><label>Review date<input id="context-review-date" name="reviewDate" type="date" value="${escapeHtml(context.reviewDate || "")}" /></label></div><div class="confirm-actions"><button class="secondary-button" data-close-context>Cancel</button><button class="primary-button" data-save-context>Save context</button></div></div>`;
+  backdrop.innerHTML = `<div class="modal context-modal" role="dialog" aria-modal="true" aria-labelledby="context-title"><button class="modal-close" data-close-context>×</button><div class="eyebrow">Source details</div><h2 id="context-title">${escapeHtml(source.name)}</h2><p>Authority and review date adjust ranking on the server: authoritative and recently reviewed sources are preferred, deprecated ones are ranked down. Owner and classification are notes for you.</p><div class="context-form"><label class="context-name">Name<input id="context-name" name="name" autocomplete="off" maxlength="120" value="${escapeHtml(source.name)}" /></label><label>Owner<input id="context-owner" name="owner" autocomplete="off" value="${escapeHtml(context.owner || "")}" /></label><label>Authority<select id="context-authority" name="authority"><option value="authoritative">Authoritative</option><option value="approved">Approved</option><option value="draft">Draft</option><option value="deprecated">Deprecated</option></select></label><label>Classification<select id="context-classification" name="classification"><option value="public">Public</option><option value="internal">Internal</option><option value="confidential">Confidential</option><option value="restricted">Restricted</option></select></label><label>Review date<input id="context-review-date" name="reviewDate" type="date" value="${escapeHtml(context.reviewDate || "")}" /></label></div><div class="confirm-actions"><button class="secondary-button" data-close-context>Cancel</button><button class="primary-button" data-save-context>Save context</button></div></div>`;
   document.body.appendChild(backdrop);
   trapFocus(backdrop);
   $("#context-authority", backdrop).value = context.authority || "draft";
@@ -134,6 +134,12 @@ function openSourceContextEditor(sourceId) {
   backdrop.addEventListener("click", (event) => {
     if (event.target === backdrop || event.target.closest("[data-close-context]")) backdrop.remove();
     if (event.target.closest("[data-save-context]")) {
+      const renamed = $("#context-name", backdrop).value.trim().slice(0, 120);
+      if (renamed && renamed !== source.name) {
+        source.name = state.sources.some((item) => item !== source && item.name === renamed) ? uniqueSourceName(renamed) : renamed;
+        renderSources();
+        updateSuggestions();
+      }
       source.context = {
         owner: $("#context-owner", backdrop).value.trim().slice(0, 120) || "Workspace owner",
         authority: $("#context-authority", backdrop).value,
@@ -143,7 +149,7 @@ function openSourceContextEditor(sourceId) {
       saveState();
       renderSourceHealth();
       backdrop.remove();
-      showToast("Source context saved");
+      showToast("Source details saved");
     }
   });
 }
@@ -195,9 +201,31 @@ function openSourceViewer(sourceId) {
   const backdrop = document.createElement("div");
   backdrop.className = "search-backdrop";
   backdrop.id = "source-viewer-backdrop";
-  backdrop.innerHTML = `<div class="source-viewer-dialog" role="dialog" aria-modal="true" aria-labelledby="source-viewer-title"><button class="modal-close" data-close-source-viewer>×</button><div class="eyebrow">Knowledge source</div><h2 id="source-viewer-title">${escapeHtml(source.name)}</h2><p>Review the exact evidence used by the assistant. Sensitive contact details are excluded from the share-safe demo.</p><pre class="source-preview">${escapeHtml(source.content || "No text content.")}</pre><div class="confirm-actions"><button class="secondary-button" data-close-source-viewer>Close</button><button class="primary-button" data-copy-source>Copy source text</button></div></div>`;
+  backdrop.innerHTML = `<div class="source-viewer-dialog" role="dialog" aria-modal="true" aria-labelledby="source-viewer-title"><button class="modal-close" data-close-source-viewer>×</button><div class="eyebrow">Knowledge source</div><h2 id="source-viewer-title">${escapeHtml(source.name)}</h2><p>${source.content ? `The text the assistant searches for this source · ${source.content.trim().split(/\s+/).length.toLocaleString()} words.` : "No text was extracted from this source, so it cannot be searched."}</p><input class="source-find" id="source-find" type="search" placeholder="Find in this source" aria-label="Find in this source" /><pre class="source-preview" id="source-preview">${escapeHtml(source.content || "No text content.")}</pre><div class="confirm-actions"><button class="secondary-button" data-close-source-viewer>Close</button><button class="primary-button" data-copy-source>Copy source text</button></div></div>`;
   document.body.appendChild(backdrop);
   trapFocus(backdrop);
+  // Highlight matches as you type; the text is escaped before any markup is added.
+  $("#source-find", backdrop).addEventListener("input", (event) => {
+    const query = event.target.value.trim();
+    const preview = $("#source-preview", backdrop);
+    const text = String(source.content || "");
+    if (query.length < 2) {
+      preview.textContent = text;
+      return;
+    }
+    const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+    let last = 0;
+    let html = "";
+    let count = 0;
+    for (const match of text.matchAll(pattern)) {
+      if (count >= 500) break;
+      html += `${escapeHtml(text.slice(last, match.index))}<mark>${escapeHtml(match[0])}</mark>`;
+      last = match.index + match[0].length;
+      count += 1;
+    }
+    preview.innerHTML = html + escapeHtml(text.slice(last));
+    $("mark", preview)?.scrollIntoView({ block: "center" });
+  });
   backdrop.addEventListener("click", async (event) => {
     if (event.target === backdrop || event.target.closest("[data-close-source-viewer]")) backdrop.remove();
     if (event.target.closest("[data-copy-source]")) {
@@ -256,13 +284,9 @@ function deriveBotName(prompt) {
   return "Custom Knowledge Assistant";
 }
 
-function createGeneratedBot(prompt, existingId = "", sourceIds = null, name = "") {
-  const normalizedPrompt = prompt.toLowerCase();
-  const profile = normalizedPrompt.includes("precise") || normalizedPrompt.includes("precision") || normalizedPrompt.includes("accuracy")
-    ? "precision"
-    : normalizedPrompt.includes("recall") || normalizedPrompt.includes("everything")
-      ? "recall"
-      : "balanced";
+function createGeneratedBot(prompt, existingId = "", sourceIds = null, name = "", chosenProfile = "") {
+  // The profile is whatever the person picked; nothing is inferred from the description.
+  const profile = profileData[chosenProfile] ? chosenProfile : (state.bots.find((bot) => bot.id === existingId)?.profile || state.profile || "balanced");
   const existingIndex = state.bots.findIndex((bot) => bot.id === existingId);
   const bot = {
     id: existingId || `bot-${Date.now().toString(36)}`,
@@ -305,14 +329,16 @@ function renderGeneratedBots() {
     card.dataset.generatedBot = bot.id;
     const top = document.createElement("div");
     top.className = "bot-card-top";
-    top.innerHTML = `<div class="bot-avatar purple" aria-hidden="true">✦</div><span class="badge">Draft</span>`;
+    top.innerHTML = `<div class="bot-avatar purple" aria-hidden="true">✦</div>${bot.id === state.activeBotId ? `<span class="badge success">In chat</span>` : ""}`;
     const title = document.createElement("h2");
     title.textContent = bot.name;
     const description = document.createElement("p");
-    description.textContent = bot.description;
+    description.textContent = bot.description || "No description.";
     const meta = document.createElement("div");
     meta.className = "bot-card-meta";
-    meta.innerHTML = `<span>${bot.sourceIds?.length || bot.sourceCount} sources</span><span>${bot.profile} retrieval</span><span>local draft</span>`;
+    const scoped = (bot.sourceIds || []).filter((id) => state.sources.some((source) => source.id === id)).length;
+    const asked = (state.messagesByBot[bot.id] || (bot.id === state.activeBotId ? state.messages : [])).filter((message) => message.role === "user").length;
+    meta.innerHTML = `<span>${scoped} source${scoped === 1 ? "" : "s"}</span><span>${escapeHtml(bot.profile)} retrieval</span><span>${asked} question${asked === 1 ? "" : "s"} asked</span>`;
     const actions = document.createElement("div");
     actions.className = "bot-card-actions";
     const open = document.createElement("a");
@@ -323,8 +349,12 @@ function renderGeneratedBots() {
     const configure = document.createElement("button");
     configure.className = "secondary-button compact";
     configure.dataset.botConfig = bot.id;
-    configure.textContent = "Configure";
-    actions.append(open, configure);
+    configure.textContent = "Edit";
+    const remove = document.createElement("button");
+    remove.className = "text-button bot-delete";
+    remove.dataset.botDelete = bot.id;
+    remove.textContent = "Delete";
+    actions.append(open, configure, remove);
     card.append(top, title, description, meta, actions);
     grid.appendChild(card);
   });
@@ -356,9 +386,10 @@ function switchBotConversation(bot) {
   updateChatBotIdentity(bot);
 }
 
-function queueReview(question, answer) {
+// `force` queues an answer a person flagged, whatever its confidence.
+function queueReview(question, answer, force = false) {
   const confidence = Number.parseInt(answer.confidence, 10);
-  if (!answer.abstained && confidence >= 70) return;
+  if (!force && !answer.abstained && confidence >= 70) return;
   const id = answer.traceId || `review-${Date.now().toString(36)}`;
   if (state.reviews.some((review) => review.id === id)) return;
   state.reviews.unshift({
@@ -385,10 +416,10 @@ function renderReviewQueue() {
     $("#page-evaluations")?.appendChild(panel);
   }
   const pending = state.reviews.filter((review) => review.status === "pending");
-  panel.innerHTML = `<div class="panel-header"><div><h2>Human review queue</h2><p>Low-confidence and abstained answers wait for accountable review.</p></div><span class="count-chip">${pending.length}</span></div><div id="review-list"></div>`;
+  panel.innerHTML = `<div class="panel-header"><div><h2>Human review queue</h2><p>Low-confidence, abstained and flagged answers wait here for a person to check.</p></div><span class="count-chip">${pending.length}</span></div><div id="review-list"></div>`;
   const list = $("#review-list", panel);
   if (!pending.length) {
-    list.innerHTML = `<div class="empty-state">No answers need review. Keep asking questions and the queue will populate when evidence is weak.</div>`;
+    list.innerHTML = `<div class="empty-state">Nothing to review. Answers land here when confidence is low, the assistant abstains, or you flag one in the chat.</div>`;
     return;
   }
   const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -486,6 +517,32 @@ function renderHeroCard() {
   $("#hero-card").classList.toggle("abstained", Boolean(latest?.abstained));
 }
 
+// The trace table, narrowed by the search box and status filter above it.
+function renderTraceRows() {
+  const rows = $("#trace-rows");
+  if (!rows) return;
+  const query = ($("#trace-search")?.value || "").trim().toLowerCase();
+  const status = $("#trace-status")?.value || "";
+  const matches = state.traceLog.filter((trace) => {
+    if (status && (status === "abstained") !== Boolean(trace.abstained)) return false;
+    return !query || `${trace.question} ${(trace.sources || []).join(" ")}`.toLowerCase().includes(query);
+  });
+  const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  if (!state.traceLog.length) {
+    rows.innerHTML = `<div class="empty-state">No traces yet. Every question you ask in the chat is recorded here with its confidence, latency and sources.</div>`;
+    return;
+  }
+  if (!matches.length) {
+    rows.innerHTML = `<div class="empty-state">No traces match this filter.</div>`;
+    return;
+  }
+  rows.innerHTML = matches.map((trace) => {
+    const confidence = Number.parseInt(trace.confidence, 10) || 0;
+    const sources = (trace.sources || []).length ? trace.sources.map(escapeHtml).join(", ") : "no source used";
+    return `<div class="trace-row" role="row"><span role="cell"><b>${escapeHtml(trace.question)}</b><small>${escapeHtml(dateFormat.format(new Date(trace.at)))} · ${escapeHtml(trace.mode)} · ${sources}</small></span><span class="table-pill" role="cell">${escapeHtml(trace.profile)}</span><span role="cell"><b class="${trace.abstained ? "warning" : confidence >= 70 ? "good" : "warning"}">${trace.abstained ? "—" : escapeHtml(trace.confidence)}</b></span><span role="cell">${formatLatency(trace.latencyMs)}</span><span role="cell"><span class="badge ${trace.abstained ? "warning" : "success"}">${trace.abstained ? "Abstained" : "Grounded"}</span></span><span role="cell"><button type="button" class="text-button" data-ask-again="${escapeHtml(trace.question)}">Ask again →</button></span></div>`;
+  }).join("");
+}
+
 // Every number on Overview, Chatbots, Evaluations and Traces comes from this
 // workspace's real sources and questions.
 function renderLiveData() {
@@ -531,16 +588,7 @@ function renderLiveData() {
   const botCount = $(".nav-item[data-route='chatbots'] em");
   if (botCount) botCount.textContent = String(1 + state.bots.length);
 
-  const rows = $("#trace-rows");
-  if (rows) {
-    const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-    rows.innerHTML = state.traceLog.length
-      ? state.traceLog.slice(0, 25).map((trace) => {
-        const confidence = Number.parseInt(trace.confidence, 10) || 0;
-        return `<div class="trace-row"><span><b>${escapeHtml(trace.question)}</b><small>${escapeHtml(dateFormat.format(new Date(trace.at)))} · ${trace.sources.length} source${trace.sources.length === 1 ? "" : "s"} · ${escapeHtml(trace.mode)}</small></span><span class="table-pill">${escapeHtml(trace.profile)}</span><span><b class="${confidence >= 70 ? "good" : "warning"}">${escapeHtml(trace.confidence)}</b></span><span>${formatLatency(trace.latencyMs)}</span><span class="badge ${trace.abstained ? "warning" : "success"}">${trace.abstained ? "Abstained" : "Grounded"}</span><button class="text-button" data-route="chat">Chat →</button></div>`;
-      }).join("")
-      : `<div class="empty-state">No traces yet. Every question you ask in the chat is recorded here with its confidence, latency and sources.</div>`;
-  }
+  renderTraceRows();
 
   const setText = (selector, value) => { const element = $(selector); if (element) element.textContent = value; };
   setText("#eval-eyebrow", metrics.questions ? `From ${metrics.questions} question${metrics.questions === 1 ? "" : "s"}${state.today ? ` · ${state.today}` : ""}` : "From your questions");
@@ -582,22 +630,34 @@ function runEvaluation() {
     showToast("No golden questions yet · use “Add to eval” in the review queue");
     return;
   }
-  const results = state.goldenCases.map((item) => {
+  // Each case remembers its own last result so a failure can be traced to a question.
+  state.goldenCases.forEach((item) => {
     const answer = answerFor(item.question, state.sources);
     const sources = (answer.evidence || []).map((evidence) => evidence.sourceName);
     // A question the sources cannot answer passes when the assistant still abstains.
-    if (item.expectAbstain) return Boolean(answer.abstained);
-    return !answer.abstained && (!item.expectedSource || sources.includes(item.expectedSource));
+    item.lastPassed = item.expectAbstain
+      ? Boolean(answer.abstained)
+      : !answer.abstained && (!item.expectedSource || sources.includes(item.expectedSource));
   });
-  const passed = results.filter(Boolean).length;
-  state.lastEvaluation = { at: new Date().toISOString(), total: results.length, passed };
+  const passed = state.goldenCases.filter((item) => item.lastPassed).length;
+  state.lastEvaluation = { at: new Date().toISOString(), total: state.goldenCases.length, passed };
   saveState();
   renderLiveData();
-  showToast(`Evaluation finished · ${passed}/${results.length} passed`);
+  renderEvaluationSet();
+  showToast(`Evaluation finished · ${passed}/${state.goldenCases.length} passed`);
 }
 
 function renderEvaluationSet() {
   const count = state.goldenCases.length;
   const target = $(".eval-set > div:first-child b");
   if (target) target.textContent = String(count);
+  const list = $("#golden-list");
+  if (!list) return;
+  list.innerHTML = state.goldenCases.slice(0, 50).map((item, index) => {
+    const expectation = item.expectAbstain ? "should abstain" : item.expectedSource ? `should answer from ${escapeHtml(item.expectedSource)}` : "should answer";
+    const result = item.lastPassed === true ? `<span class="badge success">Passed</span>` : item.lastPassed === false ? `<span class="badge warning">Failed</span>` : `<span class="badge">Not run</span>`;
+    return `<div class="golden-row"><div><b>${escapeHtml(item.question)}</b><small>${expectation}</small></div>${result}<button type="button" class="source-delete" data-golden-remove="${index}" aria-label="Remove this golden question">×</button></div>`;
+  }).join("");
+  const hint = $("#eval-hint");
+  if (hint) hint.hidden = count > 0;
 }

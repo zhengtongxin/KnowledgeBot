@@ -52,7 +52,7 @@ assert.ok(app.includes("25 * 1024 * 1024"), "Missing upload size guard");
 assert.ok(app.includes("accepted += 1"), "Missing accepted upload count");
 assert.ok(app.includes("upgradeRouteLinks"), "Missing link-based navigation");
 assert.ok(app.includes("confirmDestructive"), "Missing destructive confirmation");
-assert.ok(app.includes('showToast(`${source?.name || "Source"} deleted locally`, "Undo"'), "Missing source delete undo");
+assert.ok(app.includes('showToast(`${source?.name || "Source"} deleted`, "Undo"'), "Missing source delete undo");
 assert.ok(app.includes('pipeline.setAttribute("aria-label"'), "Missing pipeline keyboard label");
 assert.ok(app.includes('pipeline.setAttribute("role", "region")'), "Missing pipeline region role");
 assert.ok(app.includes("Switch workspace: ${state.workspaceName}"), "Missing workspace switcher name");
@@ -74,7 +74,7 @@ assert.ok(app.includes("async function updateStorageUsage"), "Missing storage us
 assert.ok(app.includes("Workspace backup exceeds the 25MB import limit"), "Missing backup import size guard");
 assert.ok(app.includes("function createGeneratedBot"), "Missing generated chatbot workflow");
 assert.ok(app.includes("data-bot-chat"), "Missing generated chatbot navigation");
-assert.ok(app.includes('normalizedPrompt.includes("precision")'), "Missing bot precision inference");
+assert.ok(app.includes("profileData[chosenProfile] ? chosenProfile"), "Chatbot profile must be the one the person picked");
 assert.ok(app.includes("activeBot.sourceIds.includes(source.id)"), "Missing bot source isolation");
 assert.ok(app.includes('scope.id = "bot-source-scope"'), "Missing bot source scope editor");
 assert.ok(app.includes("data-export-workspace"), "Missing workspace export");

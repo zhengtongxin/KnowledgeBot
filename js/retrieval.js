@@ -225,24 +225,63 @@ function activeBotName() {
   return state.bots.find((bot) => bot.id === state.activeBotId)?.name || "Knowledge Assistant";
 }
 
-function renderMessage(role, text, meta = "") {
+// "10:42" today, "Dec 8, 10:42" on other days; empty for messages saved before timestamps existed.
+function formatMessageTime(at) {
+  const date = new Date(at);
+  if (!at || Number.isNaN(date.getTime())) return "";
+  const sameDay = date.toDateString() === new Date().toDateString();
+  return new Intl.DateTimeFormat(undefined, sameDay ? { hour: "numeric", minute: "2-digit" } : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(date);
+}
+
+// `details` (bot answers only): { at, sources, question, traceId, confidence }.
+function renderMessage(role, text, meta = "", details = {}) {
   const messages = $("#chat-messages");
   const message = document.createElement("div");
   message.className = `message ${role === "user" ? "user-message" : "bot-message"}`;
-  message.innerHTML = `<div class="message-avatar">${role === "user" ? "Y" : "✦"}</div><div class="message-content"><div class="message-name">${role === "user" ? "You" : escapeHtml(activeBotName())} <small>${escapeHtml(meta || "just now")}</small></div><p>${role === "bot" ? renderRichText(text) : escapeHtml(text)}</p></div>`;
+  const time = formatMessageTime(details.at);
+  const label = role === "user" ? time : [meta === "just now" ? "" : meta, time].filter(Boolean).join(" · ");
+  message.innerHTML = `<div class="message-avatar" aria-hidden="true">${role === "user" ? "Y" : "✦"}</div><div class="message-content"><div class="message-name">${role === "user" ? "You" : escapeHtml(activeBotName())} <small>${escapeHtml(label)}</small></div><p>${role === "bot" ? renderRichText(text) : escapeHtml(text)}</p></div>`;
   if (role === "bot") {
+    const content = $(".message-content", message);
+    const sources = (details.sources || []).filter(Boolean);
+    if (sources.length) {
+      const list = document.createElement("div");
+      list.className = "message-sources";
+      list.innerHTML = `<span>From</span>${sources.map((name) => `<button type="button" data-message-source="${escapeHtml(name)}" title="View this source">${escapeHtml(name)}</button>`).join("")}`;
+      content.appendChild(list);
+    }
+    const actions = document.createElement("div");
+    actions.className = "message-actions";
     const copy = document.createElement("button");
+    copy.type = "button";
     copy.className = "text-button copy-answer";
     copy.dataset.copyMessage = text;
     copy.textContent = "Copy answer";
-    $(".message-content", message).appendChild(copy);
+    actions.appendChild(copy);
+    if (details.question) {
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "text-button copy-answer";
+      retry.dataset.retryQuestion = details.question;
+      retry.textContent = "Ask again";
+      const flag = document.createElement("button");
+      flag.type = "button";
+      flag.className = "text-button copy-answer";
+      flag.dataset.flagQuestion = details.question;
+      flag.dataset.flagTrace = details.traceId || "";
+      flag.dataset.flagConfidence = details.confidence || "";
+      flag.dataset.flagAbstained = meta === "abstained" ? "true" : "";
+      flag.textContent = "Flag for review";
+      actions.append(retry, flag);
+    }
+    content.appendChild(actions);
   }
   messages.appendChild(message);
   messages.scrollTop = messages.scrollHeight;
 }
 
 function renderMessages() {
-  state.messages.forEach((message) => renderMessage(message.role, message.text, message.meta));
+  state.messages.forEach((message) => renderMessage(message.role, message.text, message.meta, message));
 }
 
 function renderTraceEvidence(answer) {
@@ -270,15 +309,16 @@ function renderTraceEvidence(answer) {
 }
 
 function updateTrace(answer) {
-  $("#trace-confidence").textContent = answer.confidence;
-  $(".confidence-bar span").style.width = answer.confidence;
+  // An abstention has no answer to be confident in.
+  $("#trace-confidence").textContent = answer.abstained ? "—" : answer.confidence;
+  $(".confidence-bar span").style.width = answer.abstained ? "0%" : answer.confidence;
   const latency = Number.isFinite(answer.latencyMs)
     ? `${Math.max(answer.latencyMs / 1000, 0.1).toFixed(1)}s`
     : "<10ms";
   $(".trace-stats").innerHTML = `<span>${answer.chunks}</span><span>${answer.sources}</span><span>${latency}</span>`;
   const timelineDetails = $$(".timeline-item small");
   const generationMode = answer.trace?.generation?.mode || "retrieval only";
-  const generationLabel = { "deterministic-fallback": "no model (quoted from evidence)", "retrieval only": "no model (quoted from evidence)" }[generationMode] || generationMode;
+  const generationLabel = { "deterministic-fallback": "no model (quoted from evidence)", "retrieval only": "no model (quoted from evidence)", skipped: "not run (nothing to answer from)" }[generationMode] || generationMode;
   if (timelineDetails[0]) timelineDetails[0].textContent = `Retrieval: ${answer.retrievalMode || "local"} · Generation: ${generationLabel}`;
   $(".trace-card")?.classList.toggle("abstained", Boolean(answer.abstained));
   const traceHeading = $(".trace-heading");

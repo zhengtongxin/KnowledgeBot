@@ -15,7 +15,7 @@ function setupInteractions() {
     if (action === "create-bot") openModal("bot");
     if (action === "configure-bot") {
       const activeBot = state.bots.find((bot) => bot.id === state.activeBotId);
-      openModal("bot", activeBot || { id: "", prompt: "Answer questions from the connected workspace with concise, grounded responses." });
+      openModal("bot", activeBot || null);
     }
     if (action === "paste-text") openPasteText();
     if (action === "load-sample") loadSampleSource();
@@ -37,6 +37,19 @@ function setupInteractions() {
         showToast("Chat cleared");
       });
     }
+    if (action === "export-chat") exportChat();
+    if (action === "clear-traces") {
+      if (!state.traceLog.length) {
+        showToast("There are no traces to clear");
+        return;
+      }
+      confirmDestructive("Clear all traces?", `${state.traceLog.length} recorded question${state.traceLog.length === 1 ? "" : "s"} and the numbers computed from them are removed from this browser. Chats and sources are kept.`, "Clear traces", () => {
+        state.traceLog = [];
+        saveState();
+        renderLiveData();
+        showToast("Traces cleared");
+      });
+    }
     if (action === "copy-prompt") {
       navigator.clipboard?.writeText(implementationPrompt);
       showToast("Implementation prompt copied");
@@ -48,7 +61,24 @@ function setupInteractions() {
     button.classList.add("selected");
   }));
   $$(".docs-link").forEach((button) => button.addEventListener("click", () => setDocumentTab(button.dataset.doc)));
+  $("#trace-search").addEventListener("input", renderTraceRows);
+  $("#trace-status").addEventListener("change", renderTraceRows);
+  $("#trace-rows").addEventListener("click", (event) => {
+    const again = event.target.closest("[data-ask-again]");
+    if (!again) return;
+    navigate("chat");
+    if ($("#chat-form").dataset.busy !== "true") handleQuestion(again.dataset.askAgain);
+  });
   $("#page-evaluations").addEventListener("click", (event) => {
+    const removeGolden = event.target.closest("[data-golden-remove]");
+    if (removeGolden) {
+      state.goldenCases.splice(Number(removeGolden.dataset.goldenRemove), 1);
+      saveState();
+      renderEvaluationSet();
+      renderLiveData();
+      showToast("Golden question removed");
+      return;
+    }
     const button = event.target.closest("[data-review-action]");
     if (!button) return;
     const review = state.reviews.find((item) => item.id === button.dataset.reviewId);
@@ -69,13 +99,29 @@ function setupInteractions() {
     saveState();
     renderReviewQueue();
     renderEvaluationSet();
-    showToast(action === "golden" ? "Case added to golden evaluation set" : `Review ${review.status}`);
+    showToast(action === "golden" ? "Added to the golden questions" : `Review ${review.status}`);
   });
   $(".bot-grid").addEventListener("click", (event) => {
     if (event.target.closest("[data-default-bot-chat]")) {
       switchBotConversation({ id: "knowledge-assistant", name: "Knowledge Assistant", profile: state.profile });
       updateSuggestions();
       navigate("chat");
+      return;
+    }
+    const deleteButton = event.target.closest("[data-bot-delete]");
+    if (deleteButton) {
+      const target = state.bots.find((item) => item.id === deleteButton.dataset.botDelete);
+      if (!target) return;
+      confirmDestructive("Delete this chatbot?", `“${escapeHtml(target.name)}” and its conversation are removed from this browser. Sources and traces are kept.`, "Delete chatbot", () => {
+        // Fall back to the default assistant if the deleted bot was in the chat.
+        if (state.activeBotId === target.id) switchBotConversation({ id: "knowledge-assistant", name: "Knowledge Assistant", profile: state.profile });
+        state.bots = state.bots.filter((item) => item.id !== target.id);
+        delete state.messagesByBot[target.id];
+        saveState();
+        renderGeneratedBots();
+        renderLiveData();
+        showToast(`${target.name} deleted`);
+      });
       return;
     }
     const chatLink = event.target.closest("[data-bot-chat]");
@@ -99,9 +145,9 @@ function setupInteractions() {
     const sourceIds = $$("#bot-source-scope input:checked").map((checkbox) => checkbox.value);
     closeModal();
     if (type === "bot") {
-      const bot = createGeneratedBot(value, botId, sourceIds, $("#modal-bot-name")?.value);
+      const bot = createGeneratedBot($("#modal-input").value.trim(), botId, sourceIds, $("#modal-bot-name")?.value, $("#modal-bot-profile")?.value);
       navigate("chatbots");
-      showToast(`${bot.name} ${botId ? "updated" : "generated"} · review the draft`);
+      showToast(`${bot.name} ${botId ? "updated" : "created"}`);
     } else {
       addSource(value, "PDF");
       navigate("knowledge");
@@ -140,6 +186,15 @@ function setupInteractions() {
     $("#chat-form").requestSubmit();
   });
   $("#chat-input").addEventListener("input", resizeChatInput);
+  // Up arrow in an empty box brings back the last question for editing.
+  $("#chat-input").addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowUp" || event.currentTarget.value) return;
+    const last = [...state.messages].reverse().find((message) => message.role === "user");
+    if (!last) return;
+    event.preventDefault();
+    event.currentTarget.value = last.text;
+    resizeChatInput();
+  });
   // "/" jumps to the question box from anywhere outside a text field.
   document.addEventListener("keydown", (event) => {
     if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -149,6 +204,27 @@ function setupInteractions() {
     $("#chat-input").focus();
   });
   $("#chat-messages").addEventListener("click", async (event) => {
+    const sourceChip = event.target.closest("[data-message-source]");
+    if (sourceChip) {
+      const source = state.sources.find((item) => item.name === sourceChip.dataset.messageSource);
+      if (source) openSourceViewer(source.id);
+      else showToast("That source is no longer in this workspace");
+      return;
+    }
+    const retry = event.target.closest("[data-retry-question]");
+    if (retry) {
+      if ($("#chat-form").dataset.busy !== "true") handleQuestion(retry.dataset.retryQuestion);
+      return;
+    }
+    const flag = event.target.closest("[data-flag-question]");
+    if (flag) {
+      const before = state.reviews.length;
+      queueReview(flag.dataset.flagQuestion, { traceId: flag.dataset.flagTrace, confidence: flag.dataset.flagConfidence || "0%", abstained: flag.dataset.flagAbstained === "true" }, true);
+      flag.textContent = "Flagged";
+      flag.disabled = true;
+      showToast(state.reviews.length > before ? "Added to the review queue in Evaluations" : "Already in the review queue");
+      return;
+    }
     const button = event.target.closest("[data-copy-message]");
     if (!button) return;
     await navigator.clipboard?.writeText(button.dataset.copyMessage);
@@ -166,7 +242,11 @@ function setupInteractions() {
     event.target.value = "";
     await addUploadedFiles(files);
   });
-  $("#dropzone").addEventListener("dragover", (event) => event.preventDefault());
+  $("#dropzone").addEventListener("dragover", (event) => {
+    event.preventDefault();
+    event.currentTarget.classList.add("dragging");
+  });
+  ["dragleave", "dragend", "drop"].forEach((type) => $("#dropzone").addEventListener(type, (event) => event.currentTarget.classList.remove("dragging")));
   $("#dropzone").addEventListener("drop", (event) => {
     event.preventDefault();
     addUploadedFiles([...event.dataTransfer.files]);
@@ -201,12 +281,15 @@ function setupInteractions() {
     button.closest(".source-row")?.remove();
     renderLiveData();
     renderSourceHealth();
-    showToast(`${source?.name || "Source"} deleted locally`, "Undo", () => {
-      if (source) state.sources.splice(Math.max(0, sourceIndex), 0, source);
+    showToast(`${source?.name || "Source"} deleted`, "Undo", () => {
+      if (!source) return;
+      state.sources.splice(Math.max(0, sourceIndex), 0, source);
       state.sourceCount += 1;
       saveState();
-      if (source?.content) saveSourceContent(source).finally(() => window.location.reload());
-      else window.location.reload();
+      if (source.content) saveSourceContent(source).catch(() => { state.databaseAvailable = false; });
+      renderSources();
+      renderSourceHealth();
+      updateSuggestions();
     });
   });
 }

@@ -84,7 +84,7 @@ async function handleQuestion(question) {
   if (!clean) return;
   if (!state.sources.some((source) => String(source.content || "").trim())) {
     // Nothing to answer from: say so instead of recording an empty abstention.
-    renderMessage("user", clean);
+    renderMessage("user", clean, "", { at: new Date().toISOString() });
     renderMessage("bot", "This workspace has no searchable sources yet. Open Knowledge to upload a file, paste text, or load the sample handbook, then ask again.", "no sources");
     return;
   }
@@ -97,10 +97,11 @@ async function handleQuestion(question) {
     submitButton.setAttribute("aria-label", "Retrieving answer");
   }
   chatForm.dataset.busy = "true";
-  renderMessage("user", clean);
+  const askedAt = new Date().toISOString();
+  renderMessage("user", clean, "", { at: askedAt });
   const loading = document.createElement("div");
   loading.className = "message bot-message";
-  loading.innerHTML = `<div class="message-avatar">✦</div><div class="message-content"><div class="message-name">${escapeHtml(activeBotName())} <small>retrieving evidence</small></div><p>Searching the workspace and checking the evidence...</p></div>`;
+  loading.innerHTML = `<div class="message-avatar">✦</div><div class="message-content"><div class="message-name">${escapeHtml(activeBotName())} <small>searching your sources</small></div><p class="typing" aria-label="Working on an answer"><i></i><i></i><i></i></p></div>`;
   $("#chat-messages").appendChild(loading);
   $("#chat-messages").scrollTop = $("#chat-messages").scrollHeight;
   const traceId = globalThis.crypto?.randomUUID?.() || `kb_${Date.now().toString(36)}`;
@@ -141,14 +142,21 @@ async function handleQuestion(question) {
     answer.confidence = "58%";
     answer.abstained = true;
   }
-  state.messages.push({ role: "user", text: clean, meta: "just now" });
+  state.messages.push({ role: "user", text: clean, meta: "just now", at: askedAt });
   recordTrace(clean, answer);
   saveState();
   loading.remove();
   setTimeout(() => {
     const meta = answer.abstained ? "abstained" : "grounded answer";
-    renderMessage("bot", answer.text, meta);
-    state.messages.push({ role: "bot", text: answer.text, meta });
+    const details = {
+      at: new Date().toISOString(),
+      sources: [...new Set((answer.abstained ? [] : answer.evidence || []).map((item) => item.sourceName).filter(Boolean))].slice(0, 6),
+      question: clean,
+      traceId: answer.traceId || "",
+      confidence: String(answer.confidence || "")
+    };
+    renderMessage("bot", answer.text, meta, details);
+    state.messages.push({ role: "bot", text: answer.text, meta, ...details });
     saveState();
     if (queryId === state.querySequence) {
       queueReview(clean, answer);
@@ -322,40 +330,26 @@ function openSettings() {
   const backdrop = document.createElement("div");
   backdrop.className = "search-backdrop";
   backdrop.id = "settings-backdrop";
-  backdrop.innerHTML = `<div class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title"><button class="modal-close" data-close-settings>×</button><div class="eyebrow">Retrieval controls</div><h2 id="settings-title">Shape the answer path.</h2><p>These controls map directly to the production retrieval profile.</p><div class="settings-form"><label class="setting-row"><span>Candidate depth</span><select id="setting-topk"><option value="12">12 · fast</option><option value="24">24 · balanced</option><option value="48">48 · deep</option></select></label></div><button class="primary-button full" data-save-settings>Save retrieval settings →</button><button class="secondary-button full" data-export-workspace>Export local workspace</button><button class="secondary-button full" data-import-workspace>Import workspace</button><input id="workspace-import" type="file" accept="application/json" hidden /><button class="danger-button full" data-clear-local>Clear all local data</button></div>`;
+  backdrop.innerHTML = `<div class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title"><button type="button" class="modal-close" data-close-settings aria-label="Close">×</button><div class="eyebrow">Settings</div><h2 id="settings-title">How questions are answered</h2><p>These apply to this workspace and are saved in this browser.</p><div class="settings-form"><label class="setting-row"><span><b>Passages considered</b><small>How many top-ranked passages are kept for each question.</small></span><select id="setting-topk"><option value="12">12 · faster</option><option value="24">24 · default</option><option value="48">48 · broader</option></select></label><label class="toggle-row"><span><b>Use the server</b><small>Sends the question and the sources in scope to the server for ranking and model answers. Off: everything runs in this browser with keyword matching.</small></span><input id="setting-server-retrieval" type="checkbox" /></label><label class="toggle-row"><span><b>Model-written answers</b><small id="setting-model-status">Checking whether a model is configured…</small></span><input id="setting-use-gptoss" type="checkbox" /></label><label class="toggle-row"><span><b>Redact personal data</b><small>Masks emails, phone numbers, IDs and secrets in the question and sources before they are searched.</small></span><input id="setting-pii-redaction" type="checkbox" /></label><label class="setting-row"><span><b>Redaction mode</b><small>Log only counts what would be masked without changing the text.</small></span><select id="setting-guardrail-mode"><option value="enforce">Mask</option><option value="log-only">Log only</option></select></label></div><button type="button" class="primary-button full" data-save-settings>Save settings →</button><div class="settings-data"><b>Workspace data</b><div class="storage-usage" id="storage-usage">Calculating local storage usage…</div><div class="settings-data-actions"><button type="button" class="secondary-button compact" data-export-workspace>Export backup</button><button type="button" class="secondary-button compact" data-import-workspace>Import backup</button><button type="button" class="danger-button compact" data-clear-local>Clear all local data</button></div><input id="workspace-import" type="file" accept="application/json,.json" hidden /></div></div>`;
   document.body.appendChild(backdrop);
   trapFocus(backdrop);
   updateFormMetadata();
   enhanceStaticAccessibility();
   $("#setting-topk", backdrop).value = String(state.settings.topK);
-  const settingsForm = $(".settings-form", backdrop);
-  const serverLabel = document.createElement("label");
-  serverLabel.className = "toggle-row";
-  serverLabel.innerHTML = `<span><b>Server-side retrieval</b><small>Process query text and uploaded text ephemerally in the Vercel retrieval function.</small></span><input id="setting-server-retrieval" type="checkbox" />`;
-  settingsForm.appendChild(serverLabel);
   $("#setting-server-retrieval", backdrop).checked = state.settings.serverRetrieval !== false;
-  const guardrailLabel = document.createElement("label");
-  guardrailLabel.className = "setting-row";
-  guardrailLabel.innerHTML = `<span>Gateway policy</span><select id="setting-guardrail-mode"><option value="enforce">Enforce guardrails</option><option value="log-only">Log-only mode</option></select>`;
-  settingsForm.appendChild(guardrailLabel);
   $("#setting-guardrail-mode", backdrop).value = state.settings.guardrailMode || "enforce";
-  const piiLabel = document.createElement("label");
-  piiLabel.className = "toggle-row";
-  piiLabel.innerHTML = `<span><b>PII redaction</b><small>Redact emails, phone numbers, IDs and secrets before retrieval.</small></span><input id="setting-pii-redaction" type="checkbox" />`;
-  settingsForm.appendChild(piiLabel);
   $("#setting-pii-redaction", backdrop).checked = state.settings.piiRedaction !== false;
-  const gptOssLabel = document.createElement("label");
-  gptOssLabel.className = "toggle-row";
-  gptOssLabel.innerHTML = `<span><b>GPT-OSS generation</b><small>Use open-weights GPT-OSS for answer generation when the enterprise provider is configured.</small></span><input id="setting-use-gptoss" type="checkbox" />`;
-  settingsForm.appendChild(gptOssLabel);
   $("#setting-use-gptoss", backdrop).checked = state.settings.useGptOss !== false;
-  updateFormMetadata();
-  const storageUsage = document.createElement("div");
-  storageUsage.className = "storage-usage";
-  storageUsage.id = "storage-usage";
-  storageUsage.textContent = "Calculating local storage usage…";
-  settingsForm.appendChild(storageUsage);
-  updateStorageUsage(storageUsage);
+  updateStorageUsage($("#storage-usage", backdrop));
+  // Say whether a model is actually available instead of implying one is.
+  const modelStatus = $("#setting-model-status", backdrop);
+  fetch("/api/health").then((response) => response.json()).then((health) => {
+    modelStatus.textContent = health?.configured?.generation
+      ? "A model rewrites the evidence into a direct answer. Off: answers quote the best-matching passage."
+      : "No model is configured on this deployment, so answers quote the best-matching passage either way.";
+  }).catch(() => {
+    modelStatus.textContent = "The server could not be reached, so answers quote the best-matching passage.";
+  });
   const importInput = $("#workspace-import", backdrop);
   backdrop.addEventListener("click", (event) => {
     if (event.target === backdrop || event.target.closest("[data-close-settings]")) backdrop.remove();
@@ -369,7 +363,7 @@ function openSettings() {
       };
       saveState();
       backdrop.remove();
-      showToast("Retrieval settings saved");
+      showToast("Settings saved");
     }
     if (event.target.closest("[data-clear-local]")) {
       confirmDestructive(
@@ -473,7 +467,11 @@ function exportTraces() {
     ["Time", "Question", "Profile", "Confidence", "Latency (ms)", "Status", "Retrieval", "Sources"],
     ...state.traceLog.map((trace) => [trace.at, trace.question, trace.profile, trace.confidence, trace.latencyMs ?? "", trace.abstained ? "Abstained" : "Grounded", trace.mode, (trace.sources || []).join("; ")])
   ];
-  const cell = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+  // A leading =, +, - or @ would run as a formula when the CSV is opened in a spreadsheet.
+  const cell = (value) => {
+    const text = String(value ?? "");
+    return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
+  };
   downloadFile("knowledgebot-traces.csv", rows.map((row) => row.map(cell).join(",")).join("\n"), "text/csv");
   showToast("Trace export downloaded");
 }
@@ -483,7 +481,27 @@ function addChatClearControl() {
   button.className = "secondary-button compact";
   button.dataset.action = "clear-chat";
   button.textContent = "Clear chat";
-  $(".chat-header-actions")?.prepend(button);
+  const exportButton = document.createElement("button");
+  exportButton.className = "secondary-button compact";
+  exportButton.dataset.action = "export-chat";
+  exportButton.textContent = "Export chat";
+  $(".chat-header-actions")?.prepend(button, exportButton);
+}
+
+// The conversation as Markdown, for pasting into a document or ticket.
+function exportChat() {
+  if (!state.messages.length) {
+    showToast("Nothing to export yet");
+    return;
+  }
+  const lines = [`# ${activeBotName()} · ${state.workspaceName}`, ""];
+  state.messages.forEach((message) => {
+    const time = formatMessageTime(message.at);
+    lines.push(`**${message.role === "user" ? "You" : activeBotName()}**${time ? ` (${time})` : ""}`, "", message.text, "");
+    if (message.role === "bot" && message.sources?.length) lines.push(`_From: ${message.sources.join(", ")}_`, "");
+  });
+  downloadFile("knowledgebot-chat.md", lines.join("\n"), "text/markdown");
+  showToast("Chat exported");
 }
 
 function addAccessibilityEnhancements() {
