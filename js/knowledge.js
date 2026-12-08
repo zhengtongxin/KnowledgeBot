@@ -31,7 +31,7 @@ function uniqueSourceName(name) {
 function addSource(name, type = "PDF", content = "") {
   name = uniqueSourceName(name);
   state.sourceCount += 1;
-  const wordCount = content.trim() ? content.trim().split(/\s+/).length : 0;
+  const wordCount = countWords(content);
   const source = {
     id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
     name,
@@ -40,9 +40,10 @@ function addSource(name, type = "PDF", content = "") {
     addedAt: new Date().toISOString()
   };
   // Text is already extracted by the time a source is added, so it is ready at once.
+  const truncated = content.length > 200000;
   if (wordCount) {
     source.status = "Indexed";
-    source.detail = `${wordCount.toLocaleString()} words${type === "DOCX" ? " extracted from DOCX" : ""} · added ${new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date())}`;
+    source.detail = `${wordCount.toLocaleString()} words${type === "DOCX" ? " extracted from DOCX" : ""} · added ${new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date())}${truncated ? " · only the first 200,000 characters are searchable" : ""}`;
   } else {
     Object.assign(source, emptySourceState(type));
   }
@@ -195,13 +196,13 @@ async function loadSampleSource() {
   }
 }
 
-function openSourceViewer(sourceId) {
+function openSourceViewer(sourceId, find = "") {
   const source = state.sources.find((item) => item.id === sourceId);
   if (!source || $("#source-viewer-backdrop")) return;
   const backdrop = document.createElement("div");
   backdrop.className = "search-backdrop";
   backdrop.id = "source-viewer-backdrop";
-  backdrop.innerHTML = `<div class="source-viewer-dialog" role="dialog" aria-modal="true" aria-labelledby="source-viewer-title"><button type="button" class="modal-close" data-close-source-viewer aria-label="Close">×</button><div class="eyebrow">Knowledge source</div><h2 id="source-viewer-title">${escapeHtml(source.name)}</h2><p>${source.content ? `The text the assistant searches for this source · ${source.content.trim().split(/\s+/).length.toLocaleString()} words.` : "No text was extracted from this source, so it cannot be searched."}</p><input class="source-find" id="source-find" type="search" placeholder="Find in this source" aria-label="Find in this source" /><pre class="source-preview" id="source-preview" tabindex="0" aria-label="Source text">${escapeHtml(source.content || "No text content.")}</pre><div class="confirm-actions"><button class="secondary-button" data-close-source-viewer>Close</button><button class="primary-button" data-copy-source>Copy source text</button></div></div>`;
+  backdrop.innerHTML = `<div class="source-viewer-dialog" role="dialog" aria-modal="true" aria-labelledby="source-viewer-title"><button type="button" class="modal-close" data-close-source-viewer aria-label="Close">×</button><div class="eyebrow">Knowledge source</div><h2 id="source-viewer-title">${escapeHtml(source.name)}</h2><p>${source.content ? `The text the assistant searches for this source · ${countWords(source.content).toLocaleString()} words.` : "No text was extracted from this source, so it cannot be searched."}</p><input class="source-find" id="source-find" type="search" placeholder="Find in this source" aria-label="Find in this source" /><pre class="source-preview" id="source-preview" tabindex="0" aria-label="Source text">${escapeHtml(source.content || "No text content.")}</pre><div class="confirm-actions"><button class="secondary-button" data-close-source-viewer>Close</button><button class="primary-button" data-copy-source>Copy source text</button></div></div>`;
   document.body.appendChild(backdrop);
   trapFocus(backdrop);
   // Highlight matches as you type; the text is escaped before any markup is added.
@@ -226,6 +227,10 @@ function openSourceViewer(sourceId) {
     preview.innerHTML = html + escapeHtml(text.slice(last));
     $("mark", preview)?.scrollIntoView({ block: "center" });
   });
+  if (find) {
+    $("#source-find", backdrop).value = find;
+    $("#source-find", backdrop).dispatchEvent(new Event("input"));
+  }
   backdrop.addEventListener("click", async (event) => {
     if (event.target === backdrop || event.target.closest("[data-close-source-viewer]")) backdrop.remove();
     if (event.target.closest("[data-copy-source]")) {
@@ -265,7 +270,7 @@ function suggestedQuestions(sources, limit = 3) {
     String(source.content || "").split(/\n/).forEach((line) => {
       const heading = line.match(/^#{2,4}\s+(.{3,60}?)\s*#*$/)?.[1]?.replace(/[*_`]/g, "").trim();
       if (!heading || generic.test(heading) || /^(response|answer|assistant|bot|chatbot)\b/i.test(heading)) return;
-      const question = `What does ${sourceLabel(source)} say about ${heading.toLowerCase()}?`;
+      const question = /[\u4e00-\u9fff]/.test(heading) ? `${sourceLabel(source)}里关于“${heading}”是怎么说的？` : `What does ${sourceLabel(source)} say about ${heading.toLowerCase()}?`;
       if (!questions.includes(question)) questions.push(question);
     });
   });
@@ -426,7 +431,7 @@ function renderReviewQueue() {
   pending.forEach((review) => {
     const row = document.createElement("div");
     row.className = "review-row";
-    row.innerHTML = `<div><b>${escapeHtml(review.question)}</b><small>${escapeHtml(review.profile)} · ${escapeHtml(review.confidence)} · ${dateFormat.format(new Date(review.createdAt))}</small></div><div class="review-actions"><button class="primary-button compact" data-review-action="approve" data-review-id="${escapeHtml(review.id)}">Approve</button><button class="secondary-button compact" data-review-action="golden" data-review-id="${escapeHtml(review.id)}">Add to eval</button><button class="secondary-button compact" data-review-action="dismiss" data-review-id="${escapeHtml(review.id)}">Dismiss</button></div>`;
+    row.innerHTML = `<div><b>${escapeHtml(review.question)}</b><small>${escapeHtml(review.profile)} · ${escapeHtml(review.confidence)} · ${dateFormat.format(new Date(review.createdAt))}</small></div><div class="review-actions"><button class="primary-button compact" data-review-action="approve" data-review-id="${escapeHtml(review.id)}">Looks right</button><button class="secondary-button compact" data-review-action="golden" data-review-id="${escapeHtml(review.id)}">Add to eval</button><button class="secondary-button compact" data-review-action="dismiss" data-review-id="${escapeHtml(review.id)}">Dismiss</button></div>`;
     list.appendChild(row);
   });
 }
@@ -558,10 +563,12 @@ function renderLiveData() {
   const metrics = traceMetrics();
   const sources = state.sources;
   state.sourceCount = sources.length;
-  const words = sources.reduce((sum, source) => sum + (String(source.content || "").trim() ? String(source.content).trim().split(/\s+/).length : 0), 0);
+  const words = sources.reduce((sum, source) => sum + countWords(source.content), 0);
   const sentences = sources.reduce((sum, source) => sum + countSentences(source.content), 0);
   const sourceCount = $("#source-count");
   if (sourceCount) sourceCount.textContent = String(sources.length);
+  const sourceSummary = $(".source-panel .panel-header p");
+  if (sourceSummary) sourceSummary.textContent = sources.length ? `What the assistant can answer from · ${words.toLocaleString()} words in total.` : "What the assistant can answer from.";
 
   const list = $("#source-list");
   if (list) {

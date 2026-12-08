@@ -45,4 +45,8 @@ assert.match(two.answer, /财务部审批/);
 const csv = [{ id: "c", name: "offices.csv", content: "region,manager,office\nNorth,Alice Tan,Kuala Lumpur office\nSouth,Ben Lim,Johor Bahru office" }];
 assert.match(retrieveEvidence("Who is the manager for the South region?", csv, { profile: "balanced", topK: 24 }).answer, /manager: Ben Lim/);
 assert.match(context.answerFor("Who is the manager for the South region?", csv).text, /manager: Ben Lim/);
+// Column names are field labels, not entities: a question naming a column and a cell still answers.
+const html = [{ id: "h", name: "faq.html", content: "Returns FAQ\nOpened pallets carry a 15% restocking fee.\nRegion\tWarehouse\nJohor\tPasir Gudang\nPenang\tBayan Lepas" }];
+assert.match(retrieveEvidence("Which warehouse handles Johor?", html, { profile: "balanced", topK: 24 }).answer, /warehouse: Pasir Gudang/);
+assert.match(context.answerFor("Which warehouse handles Johor?", html).text, /warehouse: Pasir Gudang/);
 console.log("multilingual ok");

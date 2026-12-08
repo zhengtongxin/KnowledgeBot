@@ -50,7 +50,7 @@ assert.match(retrieveEvidence("Which warehouse is in Penang?", tables, { profile
 assert.match(retrieveEvidence("Which office is in Kuala Lumpur?", tables, { profile: "balanced", topK: 24 }).answer, /Alice Tan/);
 // A table row is read with its column names, and the header row is never the answer.
 const johor = retrieveEvidence("Which warehouse handles Johor returns?", tables, { profile: "balanced", topK: 24 });
-assert.match(johor.answer, /Region: Johor; Returns warehouse: Pasir Gudang warehouse/);
+assert.match(johor.answer, /region: Johor; returns warehouse: Pasir Gudang warehouse/);
 assert.doesNotMatch(johor.answer, /Bayan Lepas/);
 // A sentence that only shares the subject's name with the question is not an answer.
 const people = [{ name: "team.md", content: "Team\n- The founder of Northwind is Priya Raman, who started it in Penang.\n- Support at Northwind is led by Priya Raman.\n- Marcus Lee joined Northwind as the finance lead.\n- Invoices are sent on the first working day of each month.\n- The office is closed on public holidays.\n- Refunds are processed within five working days." }];

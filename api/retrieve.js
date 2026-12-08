@@ -312,8 +312,8 @@ function isHeading(line) {
 // A tab-separated table (how DOCX tables are extracted) starts with a header
 // row. A data row alone ("Johor\tPasir Gudang warehouse") does not say what its
 // cells mean, and the header row alone answers nothing, so each data row is
-// read as "Region: Johor; Returns warehouse: Pasir Gudang warehouse." and the
-// header row is dropped. Needs a header plus at least one row of equal width.
+// read as "region: Johor; returns warehouse: Pasir Gudang warehouse." and the
+// header row is dropped. Labels are lower-cased: they are field names, not names of things. Needs a header plus at least one row of equal width.
 function labelTableRows(content) {
   const lines = String(content || "").split("\n");
   const cellsOf = (line) => line.includes("\t") ? line.split("\t").map((cell) => cell.trim()) : null;
@@ -330,7 +330,7 @@ function labelTableRows(content) {
       continue;
     }
     for (let row = index + 1; row < end; row += 1) {
-      const pairs = cellsOf(lines[row]).map((cell, column) => cell ? `${header[column]}: ${cell}` : "").filter(Boolean);
+      const pairs = cellsOf(lines[row]).map((cell, column) => cell ? `${header[column].toLowerCase()}: ${cell}` : "").filter(Boolean);
       if (pairs.length) output.push(`${pairs.join("; ")}.`);
     }
     index = end;
@@ -551,11 +551,13 @@ function retrieveEvidence(question, sources, options = {}) {
       passage: item.sourceSentences.slice(start, end).join(" ")
     });
   }
+  // Quote-style answers carry a short frame; a question in Chinese gets a Chinese frame.
+  const chinese = /[\u4e00-\u9fff]/.test(String(question || ""));
   const answer = weak
-    ? "I do not have enough high-confidence evidence to answer that reliably under the selected retrieval profile."
+    ? (chinese ? "现有资料中没有足够的依据来回答这个问题。" : "I do not have enough high-confidence evidence to answer that reliably under the selected retrieval profile.")
     : answerEvidence.length > 1
-      ? `Key findings: ${answerEvidence.map((item) => item.sentence).join(" • ")}`
-      : `Based on the connected workspace: ${answerLead.sentence}`;
+      ? `${chinese ? "要点：" : "Key findings: "}${answerEvidence.map((item) => item.sentence).join(" • ")}`
+      : `${chinese ? "根据已连接的资料：" : "Based on the connected workspace: "}${answerLead.sentence}`;
   const confidence = weak
     ? 48 + Math.round((best?.score || 0) * 5)
     : Math.min(80 + Math.round(best.rawScore * 3), 97);
@@ -606,8 +608,10 @@ function retrieveEvidence(question, sources, options = {}) {
 const FOLLOW_UP = /^\s*(and|also|but|so|then|what about|how about)\b|\b(he|him|his|she|hers|they|them|their|theirs|it|its|that|those|these|there|same)\b/i;
 
 function looksLikeFollowUp(question) {
-  const words = String(question || "").trim().split(/\s+/).filter(Boolean);
-  return words.length <= 3 || FOLLOW_UP.test(question);
+  const text = String(question || "").trim();
+  // "Short" is three words, or six characters where words are not spaced (Chinese, Japanese).
+  const short = /[\u3040-\u30ff\u4e00-\u9fff]/.test(text) ? text.length <= 6 : text.split(/\s+/).filter(Boolean).length <= 3;
+  return short || FOLLOW_UP.test(question);
 }
 
 // The model decides whether the passages actually answer the question, so its

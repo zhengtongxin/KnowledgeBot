@@ -301,9 +301,23 @@ function resizeChatInput() {
   input.style.height = `${Math.min(input.scrollHeight, 150)}px`;
 }
 
+// Visible text of an HTML file: scripts, styles and tags removed, block ends kept as line breaks.
+// The result is only ever used as plain text (never inserted as markup).
+function htmlToText(html) {
+  const text = String(html)
+    .replace(/<(script|style|noscript|template)\b[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<\/(p|div|li|tr|h[1-6]|section|article|header|footer|table|ul|ol|blockquote)\s*>|<br\s*\/?>/gi, "\n")
+    .replace(/<\/(td|th)\s*>/gi, "\t")
+    .replace(/<[^>]*>/g, " ");
+  const decoder = document.createElement("textarea");
+  decoder.innerHTML = text.replace(/</g, "&lt;");
+  return decoder.value.replace(/[ \u00a0]+/g, " ").replace(/ *\t */g, "\t").replace(/\t+\n/g, "\n").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 function uploadType(file) {
   if (/\.docx$/i.test(file.name) || file.type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") return "DOCX";
-  if (file.type.startsWith("text/") || /\.(txt|md|csv|json)$/i.test(file.name)) return "TXT";
+  if (file.type.startsWith("text/") || /\.(txt|md|markdown|csv|tsv|json|jsonl|html?|xml|ya?ml|log|rst)$/i.test(file.name)) return "TXT";
   if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) return "PDF";
   if (file.type.startsWith("audio/")) return "AUD";
   if (file.type.startsWith("image/")) return "IMG";
@@ -324,7 +338,7 @@ async function addUploadedFiles(files) {
     let content = "";
     try {
       if (type === "DOCX") content = await extractDocxText(file);
-      else if (type === "TXT") content = await file.text();
+      else if (type === "TXT") content = /\.html?$/i.test(file.name) || file.type === "text/html" ? htmlToText(await file.text()) : await file.text();
     } catch (error) {
       problems.push(`${file.name} was not added: ${error.message}`);
       continue;
@@ -334,7 +348,7 @@ async function addUploadedFiles(files) {
     if (!content.trim()) storedOnly += 1;
   }
   const summary = [
-    accepted ? `${accepted} file${accepted === 1 ? "" : "s"} queued` : "",
+    accepted ? `${accepted} file${accepted === 1 ? "" : "s"} added` : "",
     storedOnly ? `${storedOnly} stored but not searchable` : "",
     problems[0] || "",
     problems.length > 1 ? `${problems.length - 1} more not added` : ""

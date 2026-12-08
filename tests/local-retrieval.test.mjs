@@ -50,7 +50,7 @@ const tableSources = [{
 }];
 assert.match(context.localRetrieval.answerFor("Which warehouse is in Penang?", tableSources).text, /Bayan Lepas/);
 assert.match(context.localRetrieval.answerFor("Which office is in Kuala Lumpur?", tableSources).text, /Alice Tan/);
-assert.match(context.localRetrieval.answerFor("Which warehouse handles Johor returns?", tableSources).text, /Region: Johor; Returns warehouse: Pasir Gudang warehouse/);
+assert.match(context.localRetrieval.answerFor("Which warehouse handles Johor returns?", tableSources).text, /region: Johor; returns warehouse: Pasir Gudang warehouse/);
 const peopleSources = [{ id: "p", name: "team.md", content: "Team\n- The founder of Northwind is Priya Raman, who started it in Penang.\n- Support at Northwind is led by Priya Raman.\n- Marcus Lee joined Northwind as the finance lead.\n- Invoices are sent on the first working day of each month.\n- The office is closed on public holidays.\n- Refunds are processed within five working days." }];
 assert.equal(context.localRetrieval.answerFor("What is Priya's favourite food?", peopleSources).abstained, true);
 assert.ok(!context.localRetrieval.answerFor("Who leads support, is it Priya?", peopleSources).abstained);

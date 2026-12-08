@@ -81,6 +81,7 @@ function normalizeWorkspaceBackup(imported) {
     status: ["Processing", "Indexed", "Stored", "Synced", "Live"].includes(source?.status) ? source.status : "Indexed",
     detail: String(source?.detail || "Imported from workspace backup").slice(0, 240),
     content: typeof source?.content === "string" ? source.content.slice(0, 200000) : "",
+    addedAt: Number.isFinite(Date.parse(source?.addedAt)) ? String(source.addedAt) : "",
     persistedInDb: false,
     context: {
       owner: String(source?.context?.owner || "Workspace owner").slice(0, 120),

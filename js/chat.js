@@ -116,7 +116,8 @@ async function handleQuestion(question) {
   const localAnswer = () => {
     const standalone = answerFor(clean, scopedSources);
     const followUpCue = /^\s*(and|also|but|so|then|what about|how about)\b|\b(he|him|his|she|hers|they|them|their|theirs|it|its|that|those|these|there|same)\b/i;
-    const isFollowUp = clean.split(/\s+/).length <= 3 || followUpCue.test(clean);
+    // "Short" is three words, or six characters where words are not spaced (Chinese, Japanese).
+    const isFollowUp = (/[\u3040-\u30ff\u4e00-\u9fff]/.test(clean) ? clean.length <= 6 : clean.split(/\s+/).length <= 3) || followUpCue.test(clean);
     if (!standalone.abstained || !conversationQuestions.length || !isFollowUp) return standalone;
     const followUp = answerFor([...conversationQuestions, clean].join("\n"), scopedSources);
     return followUp.abstained ? standalone : followUp;
@@ -139,7 +140,7 @@ async function handleQuestion(question) {
   // fallback has a single threshold, so Precision adds its stricter bar here.
   const isLocal = String(answer.retrievalMode || "local").startsWith("local");
   if (isLocal && state.profile === "precision" && !answer.abstained && Number.parseInt(answer.confidence, 10) < 85) {
-    answer.text = "I do not have enough high-confidence evidence to answer that reliably under Precision mode. Try adding a more specific source or switching to Balanced retrieval.";
+    answer.text = /[\u4e00-\u9fff]/.test(clean) ? "在精确模式下，现有资料的依据不够充分，无法可靠回答。可以补充更具体的资料，或改用平衡模式。" : "I do not have enough high-confidence evidence to answer that reliably under Precision mode. Try adding a more specific source or switching to Balanced retrieval.";
     answer.confidence = "58%";
     answer.abstained = true;
   }
@@ -228,7 +229,7 @@ function addSourceFilterControl() {
 
 function updateUploadLimits() {
   const hint = $("#dropzone p");
-  if (hint) hint.textContent = "TXT, MD, CSV, JSON and DOCX are read locally and searchable · PDF, images and audio are stored but not searchable yet · 25MB limit · first 200K characters indexed";
+  if (hint) hint.textContent = "Text files (TXT, MD, CSV, TSV, JSON, HTML, XML, YAML, LOG) and DOCX are read in this browser · PDF, images and audio are stored but not searchable yet · 25MB per file · first 200,000 characters searchable";
 }
 
 async function updateStorageUsage(target) {
@@ -249,7 +250,7 @@ function openSearch() {
   const backdrop = document.createElement("div");
   backdrop.className = "search-backdrop";
   backdrop.id = "search-backdrop";
-  backdrop.innerHTML = `<div class="search-dialog" role="dialog" aria-modal="true" aria-label="Command palette"><div class="search-input-wrap"><span>⌕</span><input id="global-search" placeholder="Search pages and actions..." autocomplete="off" /><kbd>ESC</kbd></div><div class="search-results"><button data-search-route="overview">Overview <small>Workspace health and activity</small></button><button data-search-route="knowledge">Knowledge <small>Upload and connect sources</small></button><button data-search-route="chat">Ask the assistant <small>Open grounded chat preview</small></button><button data-search-route="evaluations">Evaluations <small>Measure retrieval and answers</small></button><button data-search-route="traces">Traces <small>Inspect evidence and latency</small></button><button data-search-route="docs">Architecture & docs <small>Read the product spec</small></button></div><div class="search-foot"><span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>↵</kbd> open</span></div></div>`;
+  backdrop.innerHTML = `<div class="search-dialog" role="dialog" aria-modal="true" aria-label="Command palette"><div class="search-input-wrap"><span>⌕</span><input id="global-search" placeholder="Search pages, actions and sources…" aria-label="Search pages, actions and sources" autocomplete="off" /><kbd>ESC</kbd></div><div class="search-results"><button data-search-route="overview">Overview <small>Sources, answer rate, latest answer</small></button><button data-search-route="knowledge">Knowledge <small>Sources and uploads</small></button><button data-search-route="chat">Ask the assistant <small>Open the chat</small></button><button data-search-route="evaluations">Evaluations <small>Answer rates, golden questions, review queue</small></button><button data-search-route="traces">Traces <small>Every recorded question</small></button><button data-search-route="docs">Docs <small>How it works and where data goes</small></button><button data-search-route="knowledge" data-search-action="paste">Paste text <small>Add a source without a file</small></button><button data-search-route="chatbots" data-search-action="bot">New chatbot <small>Pick sources and a profile</small></button><button data-search-route="overview" data-search-action="settings">Settings <small>Server, model, redaction, backup</small></button></div><div class="search-foot"><span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>↵</kbd> open</span></div></div>`;
   document.body.appendChild(backdrop);
   trapFocus(backdrop);
   $$("[data-search-route]", backdrop).forEach((item) => {
@@ -257,20 +258,22 @@ function openSearch() {
     const link = document.createElement("a");
     link.href = `#${item.dataset.searchRoute}`;
     link.dataset.searchRoute = item.dataset.searchRoute;
+    if (item.dataset.searchAction) link.dataset.searchAction = item.dataset.searchAction;
     link.innerHTML = item.innerHTML;
     item.replaceWith(link);
   });
   updateFormMetadata();
   enhanceStaticAccessibility();
   const results = $(".search-results", backdrop);
-  state.sources.slice(0, 6).forEach((source) => {
+  state.sources.slice(0, 50).forEach((source) => {
     const button = document.createElement("a");
     button.href = "#knowledge";
     button.dataset.searchRoute = "knowledge";
+    button.dataset.searchSource = source.id;
     const name = document.createElement("span");
     name.textContent = source.name;
     const meta = document.createElement("small");
-    meta.textContent = `Uploaded source · ${source.status}`;
+    meta.textContent = `Source · ${source.status === "Indexed" ? "open its text" : source.status}`;
     button.append(name, meta);
     results.appendChild(button);
   });
@@ -310,8 +313,7 @@ function openSearch() {
     }
     if (event.key === "Enter" && visible[activeIndex]) {
       event.preventDefault();
-      navigate(visible[activeIndex].dataset.searchRoute);
-      backdrop.remove();
+      runSearchItem(visible[activeIndex], backdrop);
     }
   });
   backdrop.addEventListener("click", (event) => {
@@ -319,11 +321,21 @@ function openSearch() {
     const button = event.target.closest("[data-search-route]");
     if (button) {
       if (button.tagName === "A") event.preventDefault();
-      navigate(button.dataset.searchRoute);
-      backdrop.remove();
+      runSearchItem(button, backdrop);
     }
   });
   setActive(0);
+}
+
+// A palette entry is a page, an action on a page, or a source to open.
+function runSearchItem(item, backdrop) {
+  navigate(item.dataset.searchRoute);
+  backdrop.remove();
+  const action = item.dataset.searchAction;
+  if (action === "paste") openPasteText();
+  if (action === "bot") openModal("bot");
+  if (action === "settings") openSettings();
+  if (item.dataset.searchSource) openSourceViewer(item.dataset.searchSource);
 }
 
 function openSettings() {
@@ -378,7 +390,7 @@ function openSettings() {
       );
     }
     if (event.target.closest("[data-export-workspace]")) {
-      downloadFile("knowledgebot-workspace.json", JSON.stringify({
+      downloadFile(exportFilename("workspace", "json"), JSON.stringify({
         exportedAt: new Date().toISOString(),
         profile: state.profile,
         sources: state.sources,
@@ -440,6 +452,12 @@ async function applyWorkspaceBackup(normalized) {
   window.location.reload();
 }
 
+// knowledgebot-<workspace>-<kind>-<date>.<ext>, so several exports can sit in one folder.
+function exportFilename(kind, extension) {
+  const workspace = String(state.workspaceName || "workspace").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "workspace";
+  return `knowledgebot-${workspace}-${kind}-${new Date().toISOString().slice(0, 10)}.${extension}`;
+}
+
 function downloadFile(filename, content, type) {
   const blob = new Blob([content], { type });
   const url = URL.createObjectURL(blob);
@@ -457,9 +475,10 @@ function exportReport() {
     ...traceMetrics(),
     answersBySource: Object.fromEntries(answersBySource()),
     goldenCases: state.goldenCases.length,
+    goldenResults: state.goldenCases.map((item) => ({ question: item.question, expects: item.expectAbstain ? "abstain" : item.expectedSource ? `answer from ${item.expectedSource}` : "answer", lastPassed: item.lastPassed ?? null })),
     lastEvaluation: state.lastEvaluation || null
   };
-  downloadFile("knowledgebot-evaluation-report.json", JSON.stringify(report, null, 2), "application/json");
+  downloadFile(exportFilename("evaluation-report", "json"), JSON.stringify(report, null, 2), "application/json");
   showToast("Evaluation report downloaded");
 }
 
@@ -473,7 +492,7 @@ function exportTraces() {
     const text = String(value ?? "");
     return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
   };
-  downloadFile("knowledgebot-traces.csv", rows.map((row) => row.map(cell).join(",")).join("\n"), "text/csv");
+  downloadFile(exportFilename("traces", "csv"), rows.map((row) => row.map(cell).join(",")).join("\n"), "text/csv");
   showToast("Trace export downloaded");
 }
 
@@ -501,7 +520,7 @@ function exportChat() {
     lines.push(`**${message.role === "user" ? "You" : activeBotName()}**${time ? ` (${time})` : ""}`, "", message.text, "");
     if (message.role === "bot" && message.sources?.length) lines.push(`_From: ${message.sources.join(", ")}_`, "");
   });
-  downloadFile("knowledgebot-chat.md", lines.join("\n"), "text/markdown");
+  downloadFile(exportFilename("chat", "md"), lines.join("\n"), "text/markdown");
   showToast("Chat exported");
 }
 

@@ -100,8 +100,8 @@ function localMentions(entity, text) {
 // Mirrors labelTableRows() in api/retrieve.js. A tab-separated table (how DOCX tables are extracted) starts with a header
 // row. A data row alone ("Johor\tPasir Gudang warehouse") does not say what its
 // cells mean, and the header row alone answers nothing, so each data row is
-// read as "Region: Johor; Returns warehouse: Pasir Gudang warehouse." and the
-// header row is dropped. Needs a header plus at least one row of equal width.
+// read as "region: Johor; returns warehouse: Pasir Gudang warehouse." and the
+// header row is dropped. Labels are lower-cased: they are field names, not names of things. Needs a header plus at least one row of equal width.
 function localLabelTableRows(content) {
   const lines = String(content || "").split("\n");
   const cellsOf = (line) => line.includes("\t") ? line.split("\t").map((cell) => cell.trim()) : null;
@@ -118,7 +118,7 @@ function localLabelTableRows(content) {
       continue;
     }
     for (let row = index + 1; row < end; row += 1) {
-      const pairs = cellsOf(lines[row]).map((cell, column) => cell ? `${header[column]}: ${cell}` : "").filter(Boolean);
+      const pairs = cellsOf(lines[row]).map((cell, column) => cell ? `${header[column].toLowerCase()}: ${cell}` : "").filter(Boolean);
       if (pairs.length) output.push(`${pairs.join("; ")}.`);
     }
     index = end;
@@ -231,8 +231,8 @@ function answerFor(question, sources = state.sources) {
       wantsSynthesis ? (scopedMatches.length ? scopedMatches : matches).slice(0, 3) : [evidence]
     );
     const answerText = answerEvidence.length > 1
-      ? `Key findings: ${answerEvidence.map((item) => item.sentence.trim()).join(" • ")}`
-      : `Based on the connected workspace: ${evidence.sentence.trim()}`;
+      ? `${/[\u4e00-\u9fff]/.test(question) ? "要点：" : "Key findings: "}${answerEvidence.map((item) => item.sentence.trim()).join(" • ")}`
+      : `${/[\u4e00-\u9fff]/.test(question) ? "根据已连接的资料：" : "Based on the connected workspace: "}${evidence.sentence.trim()}`;
     const uniqueSources = new Set(answerEvidence.map((item) => item.source.name));
     return {
       text: answerText,
@@ -254,7 +254,7 @@ function answerFor(question, sources = state.sources) {
     };
   }
   return {
-    text: "I do not have enough high-confidence evidence to answer that reliably under the selected retrieval profile.",
+    text: /[\u4e00-\u9fff]/.test(question) ? "现有资料中没有足够的依据来回答这个问题。" : "I do not have enough high-confidence evidence to answer that reliably under the selected retrieval profile.",
     confidence: "58%",
     sources: "0 sources",
     chunks: "3 chunks",
@@ -334,7 +334,7 @@ function renderTraceEvidence(answer) {
   if (!evidence.length) {
     const empty = document.createElement("div");
     empty.className = "evidence-item";
-    empty.innerHTML = "<div><b>No retained evidence</b><small>The answer path abstained before using source passages.</small></div>";
+    empty.innerHTML = "<div><b>No evidence used</b><small>Nothing in the sources matched this question strongly enough.</small></div>";
     evidenceSection.insertBefore(empty, action || null);
     return;
   }
@@ -344,6 +344,15 @@ function renderTraceEvidence(answer) {
     const excerpt = String(item.sentence || "").replace(/\s+/g, " ").trim().slice(0, 110);
     const row = document.createElement("div");
     row.className = "evidence-item";
+    if (source) {
+      row.classList.add("clickable");
+      row.tabIndex = 0;
+      row.setAttribute("role", "button");
+      row.setAttribute("aria-label", `Open ${item.sourceName} at this passage`);
+      const open = () => openSourceViewer(source.id, String(item.sentence || "").replace(/\s+/g, " ").trim().slice(0, 60));
+      row.addEventListener("click", open);
+      row.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } });
+    }
     row.innerHTML = `<div class="source-icon ${escapeHtml(type)}">${escapeHtml(type.toUpperCase())}</div><div><b>${escapeHtml(item.sourceName)}</b><small>${escapeHtml(excerpt)}${item.sentence?.length > 110 ? "…" : ""}</small></div>`;
     evidenceSection.insertBefore(row, action || null);
   });

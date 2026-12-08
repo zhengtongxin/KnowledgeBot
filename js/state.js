@@ -48,6 +48,14 @@ const state = {
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>\"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[character]));
+// Words for scripts with spaces plus one per Chinese, Japanese or Korean character,
+// so a Chinese document is not reported as a handful of "words".
+const countWords = (text) => {
+  const value = String(text || "");
+  const cjk = value.match(/[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]/g)?.length || 0;
+  const rest = value.replace(/[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]/g, " ").trim();
+  return cjk + (rest ? rest.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length : 0);
+};
 const renderRichText = (value) => escapeHtml(value)
   .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
   .replace(/(^|[\s(])\*([^*\n]+)\*/g, "$1<em>$2</em>");
