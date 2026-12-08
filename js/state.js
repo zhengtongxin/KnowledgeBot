@@ -2,7 +2,7 @@ const routeTitles = {
   overview: "Overview",
   knowledge: "Knowledge",
   chatbots: "Chatbots",
-  chat: "Live preview",
+  chat: "Chat",
   evaluations: "Evaluations",
   traces: "Traces",
   docs: "Docs"

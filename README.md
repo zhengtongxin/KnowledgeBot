@@ -9,6 +9,11 @@ Live site: https://knowledgebot-studio.vercel.app
 - Workspace dashboard where every number is measured from this workspace (no preset figures)
 - File upload, pasted-text sources and a loadable sample handbook; no external connectors
 - First-run guide, `/` to jump to the question box, Enter to send and Shift+Enter for a new line
+- Questions and sources in any script; Chinese, Japanese and Korean text is indexed as character pairs and answered in Chinese
+- Chat answers show their sources, with ask-again, flag-for-review and Markdown export
+- Chatbots are a name, a set of sources and a retrieval profile; nothing is inferred from a description
+- Traces can be filtered and cleared; evaluations show a result per golden question
+- Accessibility checked with axe-core on every page and dialog at desktop and phone sizes
 - Phone layout with a labelled bottom navigation bar
 - Browser-side retrieval for uploaded `.txt`, `.md`, `.csv`, `.json` and `.docx` content (DOCX text is extracted locally, with no library)
 - PDF, image and audio uploads are stored and listed as "Stored · not searchable"; their content is not read yet
@@ -22,7 +27,7 @@ Live site: https://knowledgebot-studio.vercel.app
 - Gateway guardrails with PII redaction and log-only/enforce policy modes
 - Grounded chat preview with an internal response trace
 - Retrieval settings, command palette, evaluation exports, and trace exports
-- Installable PWA shell with an offline cache
+- Installable PWA shell; offline, answers fall back to in-browser keyword retrieval and API responses are never cached
 - Embedded architecture, PRD, developer prompt, evaluation, and privacy documentation
 - Embedded FDE Playbook covering agent architecture, Agentic RAG, evals, memory, gateways, and responsible AI
 

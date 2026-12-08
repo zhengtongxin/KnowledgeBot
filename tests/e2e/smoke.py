@@ -187,6 +187,23 @@ def run_mode(browser, mode, files):
     result = ask("How long do customers have to request a refund?")
     check("local fallback (rate limited, retry in 7s)" in result["path"] and "30 days" in result["answer"],
           f"429 falls back locally with its label: {result['path']!r}")
+
+    errors.clear()  # the forced 429 above logs a console error by design
+    # A pasted Chinese source: text without spaces is searchable, and the answer is framed in Chinese.
+    page.evaluate("navigate('knowledge')")
+    page.click('[data-action="paste-text"]')
+    page.fill("#paste-name", "请假制度")
+    page.fill("#paste-content", "全职员工每年享有18天年假。病假连续两天以上需要提供医生证明。")
+    page.click(".paste-modal button[type=submit]")
+    page.wait_for_timeout(300)
+    check(page.evaluate("state.sources[0].name === '请假制度' && state.sources[0].status === 'Indexed'"), "pasted text becomes an indexed source")
+    page.evaluate("navigate('chat')")
+    result = ask("年假有多少天？")
+    if mode == "A":
+        check("18天年假" in result["answer"] and result["answer"].startswith("根据已连接的资料"), f"Chinese question answered in Chinese: {result['answer'][:60]!r}")
+    else:
+        check(bool(result["answer"]), "Chinese question handled with a model configured")
+    check(not errors, f"no console errors after paste and Chinese question {errors[:3]}")
     context.close()
 
 

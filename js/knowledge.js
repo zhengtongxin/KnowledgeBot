@@ -57,6 +57,8 @@ function addSource(name, type = "PDF", content = "") {
   state.sources.unshift(source);
   saveState();
   if (source.content) saveSourceContent(source).catch(() => { state.databaseAvailable = false; });
+  // Ask the browser not to evict this site's storage under pressure (it may decline).
+  navigator.storage?.persist?.().catch(() => {});
   const list = $("#source-list");
   const row = document.createElement("div");
   row.className = "source-row";
@@ -371,7 +373,7 @@ function renderGeneratedBots() {
 
 function updateChatBotIdentity(bot) {
   const label = $(".chat-header .eyebrow");
-  if (label) label.textContent = `${bot.name} / Live preview`;
+  if (label) label.textContent = `Chatting with ${bot.name}`;
   const chatInput = $("#chat-input");
   if (chatInput) chatInput.placeholder = `Ask ${bot.name} anything…`;
   const firstBotName = $(".bot-message .message-name");

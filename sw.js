@@ -1,5 +1,5 @@
-const CACHE_NAME = "knowledgebot-studio-v14";
-const APP_SHELL = ["/", "/index.html", "/styles.css?v=10", "/js/state.js?v=14", "/js/ui.js?v=14", "/js/knowledge.js?v=14", "/js/retrieval.js?v=14", "/js/chat.js?v=14", "/js/docx.js?v=14", "/js/main.js?v=14", "/samples/northwind-handbook.md", "/favicon.svg", "/icon-maskable.svg", "/manifest.json"];
+const CACHE_NAME = "knowledgebot-studio-v16";
+const APP_SHELL = ["/", "/index.html", "/styles.css?v=12", "/js/state.js?v=16", "/js/ui.js?v=16", "/js/knowledge.js?v=16", "/js/retrieval.js?v=16", "/js/chat.js?v=16", "/js/docx.js?v=16", "/js/main.js?v=16", "/samples/northwind-handbook.md", "/favicon.svg", "/icon-maskable.svg", "/404.html", "/manifest.json"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)));

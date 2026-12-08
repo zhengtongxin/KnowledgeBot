@@ -36,6 +36,11 @@ function saveState() {
   try {
     localStorage.setItem(storageKey, JSON.stringify(snapshot));
   } catch {
+    // Source text also lives in IndexedDB; say so once rather than shrinking the copy silently.
+    if (!state.storageWarned) {
+      state.storageWarned = true;
+      setTimeout(() => showToast("Browser storage is nearly full · export a backup from Settings and remove sources you no longer need"), 0);
+    }
     const compact = {
       ...snapshot,
       sources: state.sources.map((source) => ({
@@ -281,7 +286,7 @@ function addFDEPlaybookDocs() {
   const section = document.createElement("div");
   section.className = "docs-section";
   section.id = "doc-fde";
-  section.innerHTML = `<div class="eyebrow">06 / Applied AI engineering</div><h2>From knowledge chatbot to dependable AI product.</h2><p class="lead">The FDE curriculum turns model demos into measurable, governed, maintainable systems. These are the ideas adopted into KnowledgeBot Studio and the next implementation phases.</p><div class="principle-grid"><div><b>Agent architecture</b><p>Prefer a fixed workflow when it is sufficient. Add agents only when they improve measurable outcomes. Put deterministic business logic in code and use tools for side effects.</p></div><div><b>Agentic RAG</b><p>Let retrieval decide when to search, measure MRR, precision and recall, and preserve provenance. Fine-tuning teaches patterns, not authoritative facts.</p></div><div><b>Harness engineering</b><p>Manage context, workflow, state, permissions, retries, observability and human handoff as part of the product, not as hidden prompt tricks.</p></div><div><b>Evaluation</b><p>Combine direct measurement, LLM-as-judge and human review. Track business impact, held-out data, noise and the asymmetric cost of mistakes.</p></div><div><b>Memory</b><p>Separate conversation memory, semantic memory, preferences and episodic history. Start with one kind and expand only when tests prove value.</p></div><div><b>Durable execution</b><p>Checkpoint work outside the process, resume by thread, make side effects idempotent and pause risky steps for human approval.</p></div></div><h3>Implemented in this product</h3><div class="requirements-list"><div><span>01</span><b>Hybrid retrieval</b><p>TF-IDF, stemming, phrase weighting, synonym concepts, recall profiles, reranking settings and duplicate suppression.</p></div><div><span>02</span><b>Observability</b><p>Internal traces with trace IDs, candidate depth, retained evidence, scores, confidence and fallback mode.</p></div><div><span>03</span><b>Source governance</b><p>Per-bot source scopes, provenance labels, deletion, local storage controls and backup validation.</p></div><div><span>04</span><b>Quality loop</b><p>Golden retrieval tests, source accuracy, abstention accuracy, precision, recall and CI enforcement.</p></div><div><span>05</span><b>Responsible operation</b><p>Answer-only behavior, weak-evidence abstention, CSP, privacy controls, audit-friendly exports and human review.</p></div><div><span>06</span><b>Production posture</b><p>Server retrieval with local fallback, timeouts, rate-safe request shape, secrets-free frontend and Vercel Functions.</p></div></div><h3>Next implementation phases</h3><div class="quality-matrix"><div><b>Context Layer</b><span>Source owner and review date</span><span>Authoritative-source flags</span><span>Namespace memory</span></div><div><b>Agent Harness</b><span>Query planning and search budget</span><span>Checkpoints and resume IDs</span><span>Risk-based human approval</span></div><div><b>Production Controls</b><span>Model budgets and fallbacks</span><span>Gateway policies and PII checks</span><span>Held-out evaluation datasets</span></div></div><div class="callout"><b>Delivery principle</b><p>Start with a measurable business problem and a non-agent baseline. Add one agent, sub-agent or memory type only when it improves results beyond noise. Always keep a human accountable for consequential outcomes.</p></div>`;
+  section.innerHTML = `<div class="eyebrow">06 / Applied AI engineering</div><h2>From knowledge chatbot to dependable AI product.</h2><p class="lead">The FDE curriculum turns model demos into measurable, governed, maintainable systems. These are the ideas adopted into KnowledgeBot Studio and the next implementation phases.</p><div class="principle-grid"><div><b>Agent architecture</b><p>Prefer a fixed workflow when it is sufficient. Add agents only when they improve measurable outcomes. Put deterministic business logic in code and use tools for side effects.</p></div><div><b>Agentic RAG</b><p>Let retrieval decide when to search, measure MRR, precision and recall, and preserve provenance. Fine-tuning teaches patterns, not authoritative facts.</p></div><div><b>Harness engineering</b><p>Manage context, workflow, state, permissions, retries, observability and human handoff as part of the product, not as hidden prompt tricks.</p></div><div><b>Evaluation</b><p>Combine direct measurement, LLM-as-judge and human review. Track business impact, held-out data, noise and the asymmetric cost of mistakes.</p></div><div><b>Memory</b><p>Separate conversation memory, semantic memory, preferences and episodic history. Start with one kind and expand only when tests prove value.</p></div><div><b>Durable execution</b><p>Checkpoint work outside the process, resume by thread, make side effects idempotent and pause risky steps for human approval.</p></div></div><h3>Implemented in this product</h3><div class="requirements-list"><div><span>01</span><b>Hybrid retrieval</b><p>Keyword and concept scoring with phrase weighting, optional vector similarity, three evidence thresholds, duplicate suppression, and Chinese text indexed as character pairs.</p></div><div><span>02</span><b>Observability</b><p>Internal traces with trace IDs, candidate depth, retained evidence, scores, confidence and fallback mode.</p></div><div><span>03</span><b>Source governance</b><p>Per-bot source scopes, provenance labels, deletion, local storage controls and backup validation.</p></div><div><span>04</span><b>Quality loop</b><p>Golden retrieval tests, source accuracy, abstention accuracy, precision, recall and CI enforcement.</p></div><div><span>05</span><b>Responsible operation</b><p>Answer-only behavior, weak-evidence abstention, CSP, privacy controls, audit-friendly exports and human review.</p></div><div><span>06</span><b>Production posture</b><p>Server retrieval with local fallback, timeouts, rate-safe request shape, secrets-free frontend and Vercel Functions.</p></div></div><h3>Next implementation phases</h3><div class="quality-matrix"><div><b>Context Layer</b><span>Source owner and review date</span><span>Authoritative-source flags</span><span>Namespace memory</span></div><div><b>Agent Harness</b><span>Query planning and search budget</span><span>Checkpoints and resume IDs</span><span>Risk-based human approval</span></div><div><b>Production Controls</b><span>Model budgets and fallbacks</span><span>Gateway policies and PII checks</span><span>Held-out evaluation datasets</span></div></div><div class="callout"><b>Delivery principle</b><p>Start with a measurable business problem and a non-agent baseline. Add one agent, sub-agent or memory type only when it improves results beyond noise. Always keep a human accountable for consequential outcomes.</p></div>`;
   content.appendChild(section);
 }
 
@@ -446,7 +451,27 @@ function switchWorkspace(workspaceId) {
   saveState();
   index.activeWorkspaceId = workspaceId;
   writeWorkspaceIndex(index);
+  // A ?demo= link pins the demo workspace on every load, so leave it behind when switching away.
+  const url = new URL(window.location.href);
+  if (url.searchParams.has("demo") && workspaceId !== "demo-tongxin-profile") {
+    url.searchParams.delete("demo");
+    url.searchParams.delete("view-source");
+    window.location.replace(url.toString());
+    return;
+  }
   window.location.reload();
+}
+
+// Make it obvious when the open workspace is the public demo, with a way back.
+function renderDemoBanner() {
+  $("#demo-banner")?.remove();
+  if (state.workspaceId !== "demo-tongxin-profile") return;
+  const banner = document.createElement("div");
+  banner.id = "demo-banner";
+  banner.className = "demo-banner";
+  banner.innerHTML = `<span><b>Demo workspace.</b> A public sample profile. Nothing here touches your own workspace.</span><button type="button" class="secondary-button compact" data-leave-demo>Back to my workspace</button>`;
+  $(".topbar")?.insertAdjacentElement("afterend", banner);
+  $("[data-leave-demo]", banner).addEventListener("click", () => switchWorkspace("default"));
 }
 
 function openWorkspaceSwitcher() {

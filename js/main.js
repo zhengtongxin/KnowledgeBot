@@ -294,6 +294,28 @@ function setupInteractions() {
   });
 }
 
+// The sidebar says what will actually answer a question right now.
+async function renderServerStatus() {
+  const pill = $(".privacy-pill");
+  if (!pill) return;
+  let label = "Stored in this browser";
+  let level = "ok";
+  if (navigator.onLine === false) {
+    label = "Offline · keyword answers only";
+    level = "warn";
+  } else {
+    try {
+      const health = await (await fetch("/api/health", { cache: "no-store" })).json();
+      label = health?.configured?.generation ? "Server and model available" : "Server available · no model configured";
+    } catch {
+      label = "Server unreachable · keyword answers only";
+      level = "warn";
+    }
+  }
+  pill.innerHTML = `<span></span>${escapeHtml(label)}`;
+  pill.classList.toggle("warn", level === "warn");
+}
+
 function resizeChatInput() {
   const input = $("#chat-input");
   if (!input) return;
@@ -390,7 +412,21 @@ async function initialize() {
   updateDates();
   setupInteractions();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
-  window.addEventListener("offline", () => showToast("You are offline · answers use this browser only"));
+  renderDemoBanner();
+  renderServerStatus();
+  // Two tabs on one workspace overwrite each other's saves; offer a reload when another tab writes.
+  window.addEventListener("storage", (event) => {
+    if (event.key === workspaceStateKey() && event.newValue !== null) showToast("This workspace changed in another tab", "Reload", () => window.location.reload());
+  });
+  // Surface unexpected script errors instead of failing silently (once per page load).
+  let errorShown = false;
+  window.addEventListener("error", () => {
+    if (errorShown) return;
+    errorShown = true;
+    showToast("Something went wrong · reload the page if it stops responding");
+  });
+  window.addEventListener("offline", () => { showToast("You are offline · answers use this browser only"); renderServerStatus(); });
+  window.addEventListener("online", renderServerStatus);
   window.addEventListener("online", () => showToast("Back online · server answers are available again"));
   const viewSource = new URL(window.location.href).searchParams.get("view-source");
   if (viewSource) setTimeout(() => openSourceViewer(viewSource), 0);

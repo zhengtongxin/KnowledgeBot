@@ -211,9 +211,12 @@ function addSourceFilterControl() {
   input.addEventListener("input", () => {
     const query = input.value.toLowerCase();
     syncSourceFilter(input.value, false);
-    $$("#source-list .source-row").forEach((row) => {
+    const rows = $$("#source-list .source-row");
+    rows.forEach((row) => {
       row.hidden = !row.textContent.toLowerCase().includes(query);
     });
+    $("#source-filter-empty")?.remove();
+    if (rows.length && rows.every((row) => row.hidden)) $("#source-list").insertAdjacentHTML("beforeend", `<div class="empty-state" id="source-filter-empty">No source matches “${escapeHtml(input.value)}”.</div>`);
   });
   header.appendChild(input);
   const initialFilter = new URL(window.location.href).searchParams.get("source") || "";
