@@ -6,8 +6,10 @@ Live site: https://knowledgebot-studio.vercel.app
 
 ## Current experience
 
-- Workspace dashboard with knowledge activity and quality metrics
-- File upload and connector onboarding flows
+- Workspace dashboard where every number is measured from this workspace (no preset figures)
+- File upload, pasted-text sources and a loadable sample handbook; no external connectors
+- First-run guide, `/` to jump to the question box, Enter to send and Shift+Enter for a new line
+- Phone layout with a labelled bottom navigation bar
 - Browser-side retrieval for uploaded `.txt`, `.md`, `.csv`, `.json` and `.docx` content (DOCX text is extracted locally, with no library)
 - PDF, image and audio uploads are stored and listed as "Stored · not searchable"; their content is not read yet
 - Ephemeral server-side retrieval API with local fallback

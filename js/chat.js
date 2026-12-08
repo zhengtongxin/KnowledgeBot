@@ -82,6 +82,12 @@ async function requestServerAnswer(question, traceId, timeoutMs = 28000, sources
 async function handleQuestion(question) {
   const clean = question.trim();
   if (!clean) return;
+  if (!state.sources.some((source) => String(source.content || "").trim())) {
+    // Nothing to answer from: say so instead of recording an empty abstention.
+    renderMessage("user", clean);
+    renderMessage("bot", "This workspace has no searchable sources yet. Open Knowledge to upload a file, paste text, or load the sample handbook, then ask again.", "no sources");
+    return;
+  }
   const queryId = ++state.querySequence;
   const submitButton = $(".send-button");
   const chatForm = $("#chat-form");
@@ -127,11 +133,10 @@ async function handleQuestion(question) {
   } else {
     answer.retrievalMode = "local";
   }
-  const confidence = Number.parseInt(answer.confidence, 10);
-  if (state.profile === "recall") {
-    if (!answer.abstained) answer.confidence = `${Math.min(confidence + 2, 98)}%`;
-  }
-  if (state.profile === "precision" && confidence < 85) {
+  // The server applies the profile's evidence threshold itself. The local
+  // fallback has a single threshold, so Precision adds its stricter bar here.
+  const isLocal = String(answer.retrievalMode || "local").startsWith("local");
+  if (isLocal && state.profile === "precision" && !answer.abstained && Number.parseInt(answer.confidence, 10) < 85) {
     answer.text = "I do not have enough high-confidence evidence to answer that reliably under Precision mode. Try adding a more specific source or switching to Balanced retrieval.";
     answer.confidence = "58%";
     answer.abstained = true;
@@ -165,13 +170,9 @@ function setProfile(profile, notify = true, persist = true) {
   if (persist) saveState();
   const data = profileData[profile];
   $$("#profile-control button").forEach((button) => button.classList.toggle("selected", button.dataset.profile === profile));
-  $("#profile-score").textContent = data.score;
   $("#profile-title").textContent = data.title;
   $("#profile-copy").textContent = data.copy;
-  $("#profile-meter").style.width = data.meter;
-  $("#recall-value").textContent = data.recall;
-  $("#precision-value").textContent = data.precision;
-  $("#latency-value").textContent = data.latency;
+  renderProfileMetrics();
   const chatProfile = $("#chat-profile-select");
   if (chatProfile) chatProfile.value = profile;
   if (notify) showToast(`${data.title} selected`);

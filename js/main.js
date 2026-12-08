@@ -4,7 +4,7 @@ function setupInteractions() {
     if (element.tagName === "A") event.preventDefault();
     navigate(element.dataset.route);
   }));
-  $(".top-actions .icon-button[title='Search']").addEventListener("click", openSearch);
+  $(".top-actions .icon-button[title^='Search']").addEventListener("click", openSearch);
   $$("[data-action]").forEach((element) => element.addEventListener("click", () => {
     const action = element.dataset.action;
     if (action === "create-kb") {
@@ -17,16 +17,25 @@ function setupInteractions() {
       const activeBot = state.bots.find((bot) => bot.id === state.activeBotId);
       openModal("bot", activeBot || { id: "", prompt: "Answer questions from the connected workspace with concise, grounded responses." });
     }
-    if (action === "connect-source") showToast("Connector setup opened");
+    if (action === "paste-text") openPasteText();
+    if (action === "load-sample") loadSampleSource();
     if (action === "open-settings") openSettings();
     if (action === "export-report") exportReport();
     if (action === "export-traces") exportTraces();
     if (action === "close-modal") closeModal();
     if (action === "run-evaluation") runEvaluation();
     if (action === "clear-chat") {
-      state.messages = [];
-      saveState();
-      window.location.reload();
+      if (!state.messages.length) {
+        showToast("The chat is already empty");
+        return;
+      }
+      confirmDestructive("Clear this chat?", "The conversation is removed from this browser. Traces of the questions are kept.", "Clear chat", () => {
+        state.messages = [];
+        saveState();
+        // Keep the greeting (first message) and drop the conversation.
+        $$("#chat-messages .message").slice(1).forEach((message) => message.remove());
+        showToast("Chat cleared");
+      });
     }
     if (action === "copy-prompt") {
       navigator.clipboard?.writeText(implementationPrompt);
@@ -121,6 +130,23 @@ function setupInteractions() {
     const input = $("#chat-input");
     handleQuestion(input.value);
     input.value = "";
+    resizeChatInput();
+  });
+  // Enter sends, Shift+Enter adds a line. Enter while an IME is composing
+  // (Chinese, Japanese, Korean input) only confirms the candidate.
+  $("#chat-input").addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    $("#chat-form").requestSubmit();
+  });
+  $("#chat-input").addEventListener("input", resizeChatInput);
+  // "/" jumps to the question box from anywhere outside a text field.
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.target.closest?.("input, textarea, select, [contenteditable]") || $(".modal-backdrop:not(.hidden), .confirm-backdrop, .search-backdrop")) return;
+    event.preventDefault();
+    navigate("chat");
+    $("#chat-input").focus();
   });
   $("#chat-messages").addEventListener("click", async (event) => {
     const button = event.target.closest("[data-copy-message]");
@@ -145,7 +171,20 @@ function setupInteractions() {
     event.preventDefault();
     addUploadedFiles([...event.dataTransfer.files]);
   });
+  $("#activity-list").addEventListener("click", (event) => {
+    const quick = event.target.closest("[data-quick]")?.dataset.quick;
+    if (!quick) return;
+    navigate("knowledge");
+    if (quick === "upload") $("#file-input").click();
+    if (quick === "paste") openPasteText();
+    if (quick === "sample") loadSampleSource();
+  });
   $("#source-list").addEventListener("click", (event) => {
+    const viewButton = event.target.closest("[data-view-source-id]");
+    if (viewButton) {
+      openSourceViewer(viewButton.dataset.viewSourceId);
+      return;
+    }
     const contextButton = event.target.closest("[data-source-context]");
     if (contextButton) {
       openSourceContextEditor(contextButton.dataset.sourceContext);
@@ -170,6 +209,13 @@ function setupInteractions() {
       else window.location.reload();
     });
   });
+}
+
+function resizeChatInput() {
+  const input = $("#chat-input");
+  if (!input) return;
+  input.style.height = "auto";
+  input.style.height = `${Math.min(input.scrollHeight, 150)}px`;
 }
 
 function uploadType(file) {

@@ -43,7 +43,7 @@ function addSource(name, type = "PDF", content = "") {
   const list = $("#source-list");
   const row = document.createElement("div");
   row.className = "source-row";
-  row.innerHTML = `<div class="source-icon ${escapeHtml(type.toLowerCase())}">${escapeHtml(type)}</div><div><b>${escapeHtml(name)}</b><small>${escapeHtml(source.detail)}</small></div><span class="badge warning">Processing</span><button class="source-delete" data-source-id="${escapeHtml(source.id)}" aria-label="Delete ${escapeHtml(name)}">×</button>`;
+  row.innerHTML = `<div class="source-icon ${escapeHtml(type.toLowerCase())}">${escapeHtml(type)}</div><div><button type="button" class="source-name" data-view-source-id="${escapeHtml(source.id)}" title="View extracted text">${escapeHtml(name)}</button><small>${escapeHtml(source.detail)}</small></div><span class="badge warning">Processing</span><button class="source-delete" data-source-id="${escapeHtml(source.id)}" aria-label="Delete ${escapeHtml(name)}">×</button>`;
   list.prepend(row);
   addSourceContextButton(row, source);
   renderLiveData();
@@ -75,7 +75,7 @@ function renderSources() {
   state.sources.slice().reverse().forEach((source) => {
     const row = document.createElement("div");
     row.className = "source-row";
-    row.innerHTML = `<div class="source-icon ${escapeHtml(source.type.toLowerCase())}">${escapeHtml(source.type)}</div><div><b>${escapeHtml(source.name)}</b><small>${escapeHtml(source.detail)}</small></div><span class="badge ${source.status === "Indexed" ? "success" : "warning"}">${escapeHtml(source.status)}</span><button class="source-delete" data-source-id="${escapeHtml(source.id)}" aria-label="Delete ${escapeHtml(source.name)}">×</button>`;
+    row.innerHTML = `<div class="source-icon ${escapeHtml(source.type.toLowerCase())}">${escapeHtml(source.type)}</div><div><button type="button" class="source-name" data-view-source-id="${escapeHtml(source.id)}" title="View extracted text">${escapeHtml(source.name)}</button><small>${escapeHtml(source.detail)}</small></div><span class="badge ${source.status === "Indexed" ? "success" : "warning"}">${escapeHtml(source.status)}</span><button class="source-delete" data-source-id="${escapeHtml(source.id)}" aria-label="Delete ${escapeHtml(source.name)}">×</button>`;
     list.prepend(row);
     addSourceContextButton(row, source);
   });
@@ -146,6 +146,47 @@ function openSourceContextEditor(sourceId) {
       showToast("Source context saved");
     }
   });
+}
+
+// Add a source by pasting text: for notes, policies or FAQs that are not in a file.
+function openPasteText() {
+  if ($("#paste-backdrop")) return;
+  const backdrop = document.createElement("div");
+  backdrop.className = "confirm-backdrop";
+  backdrop.id = "paste-backdrop";
+  backdrop.innerHTML = `<form class="modal paste-modal" role="dialog" aria-modal="true" aria-labelledby="paste-title"><button type="button" class="modal-close" data-close-paste aria-label="Close">×</button><div class="eyebrow">New source</div><h2 id="paste-title">Paste text</h2><p>The assistant will answer from this text. It stays in this browser.</p><label>Name<input id="paste-name" name="name" autocomplete="off" maxlength="120" placeholder="Returns policy" required /></label><label>Text<textarea id="paste-content" name="content" rows="10" maxlength="200000" placeholder="Paste or type the content here…" required></textarea></label><div class="confirm-actions"><button type="button" class="secondary-button" data-close-paste>Cancel</button><button type="submit" class="primary-button">Add source →</button></div></form>`;
+  document.body.appendChild(backdrop);
+  trapFocus(backdrop);
+  $("#paste-name", backdrop).focus();
+  backdrop.addEventListener("click", (event) => {
+    if (event.target === backdrop || event.target.closest("[data-close-paste]")) backdrop.remove();
+  });
+  $("form", backdrop).addEventListener("submit", (event) => {
+    event.preventDefault();
+    const name = $("#paste-name", backdrop).value.trim().slice(0, 120);
+    const content = $("#paste-content", backdrop).value.trim();
+    if (!name || !content) return;
+    backdrop.remove();
+    addSource(name, "TXT", content);
+    showToast(`${name} added`);
+  });
+}
+
+// A short fictional handbook so a new workspace has something to ask about.
+async function loadSampleSource() {
+  const name = "Northwind handbook (sample)";
+  if (state.sources.some((source) => source.name === name)) {
+    showToast("The sample handbook is already in this workspace");
+    return;
+  }
+  try {
+    const response = await fetch("/samples/northwind-handbook.md");
+    if (!response.ok) throw new Error("unavailable");
+    addSource(name, "TXT", await response.text());
+    showToast("Sample handbook added · try a question in the chat");
+  } catch {
+    showToast("The sample handbook could not be loaded");
+  }
 }
 
 function openSourceViewer(sourceId) {
@@ -404,6 +445,47 @@ function countSentences(text) {
 const formatLatency = (ms) => Number.isFinite(ms) ? `${Math.max(ms / 1000, 0.1).toFixed(1)}s` : "—";
 const formatPercent = (value) => value === null || value === undefined ? "—" : `${value}%`;
 
+// The profile panel shows what this workspace measured under the selected
+// profile, never preset figures.
+function renderProfileMetrics() {
+  const ring = $("#profile-ring");
+  if (!ring) return;
+  const metrics = traceMetrics(state.traceLog.filter((trace) => trace.profile === state.profile));
+  const setText = (selector, value) => { const element = $(selector); if (element) element.textContent = value; };
+  setText("#profile-score", formatPercent(metrics.answeredRate));
+  ring.style.setProperty("--ring", `${metrics.answeredRate || 0}%`);
+  ring.setAttribute("aria-label", metrics.questions ? `${metrics.answeredRate}% of ${metrics.questions} questions answered with this profile` : "No questions asked with this profile yet");
+  setText("#profile-questions", String(metrics.questions));
+  setText("#profile-abstained", metrics.questions ? String(metrics.abstained) : "—");
+  setText("#profile-latency", formatLatency(metrics.medianLatencyMs));
+}
+
+// The hero card mirrors the latest real answer, or invites the first question.
+function renderHeroCard() {
+  if (!$("#hero-card")) return;
+  const setText = (selector, value) => { const element = $(selector); if (element) element.textContent = value; };
+  const sources = state.sources;
+  const latest = state.traceLog[0];
+  const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+  setText("#hero-card-name", activeBotName());
+  if (latest) {
+    setText("#hero-card-status", latest.abstained ? "Abstained" : "Answered");
+    setText("#hero-card-question", latest.question);
+    setText("#hero-card-sources", latest.abstained ? "No evidence used" : `${plural(latest.sources.length, "source")} used`);
+    setText("#hero-card-confidence", latest.abstained ? "not enough evidence" : `${latest.confidence} confidence`);
+    setText("#hero-chip-one", `${latest.profile} profile`);
+    setText("#hero-chip-two", Number.isFinite(latest.latencyMs) ? `answered in ${formatLatency(latest.latencyMs)}` : "latest question");
+  } else {
+    setText("#hero-card-status", sources.length ? "Ready" : "Empty");
+    setText("#hero-card-question", sources.length ? (suggestedQuestions(sources, 1)[0] || "Ask your first question.") : "Add a source, then ask your first question.");
+    setText("#hero-card-sources", sources.length ? `${plural(sources.length, "source")} ready` : "No sources yet");
+    setText("#hero-card-confidence", "No answers yet");
+    setText("#hero-chip-one", "answers only from your sources");
+    setText("#hero-chip-two", "abstains when evidence is thin");
+  }
+  $("#hero-card").classList.toggle("abstained", Boolean(latest?.abstained));
+}
+
 // Every number on Overview, Chatbots, Evaluations and Traces comes from this
 // workspace's real sources and questions.
 function renderLiveData() {
@@ -441,7 +523,7 @@ function renderLiveData() {
   if (activity) {
     activity.innerHTML = sources.length
       ? sources.slice(0, 4).map((source) => `<div class="activity-item"><div class="source-icon ${escapeHtml(String(source.type || "TXT").toLowerCase())}">${escapeHtml(source.type || "TXT")}</div><div class="activity-main"><b>${escapeHtml(source.name)}</b><small>${escapeHtml(source.detail || "")}</small></div><span class="badge ${source.status === "Processing" || source.status === "Stored" ? "warning" : "success"}">${escapeHtml(source.status || "Indexed")}</span></div>`).join("")
-      : `<div class="empty-state">Nothing indexed yet. Add a source in Knowledge and it will appear here.</div>`;
+      : `<div class="get-started"><b>Start in three steps</b><ol><li><span>1</span><div><b>Add something to answer from</b><div class="get-started-actions"><button type="button" class="primary-button compact" data-quick="upload">Upload a file</button><button type="button" class="secondary-button compact" data-quick="paste">Paste text</button><button type="button" class="secondary-button compact" data-quick="sample">Load the sample handbook</button></div></div></li><li><span>2</span><div><b>Ask a question</b><small>The assistant answers only from your sources, or says it cannot.</small></div></li><li><span>3</span><div><b>Check the trace</b><small>See which passages were used and how confident the answer is.</small></div></li></ol></div>`;
   }
 
   const defaultMeta = $("#default-bot-meta");
@@ -488,7 +570,9 @@ function renderLiveData() {
       : `<div class="empty-state">No answered questions yet.</div>`;
   }
   setText("#eval-last-pass", state.lastEvaluation ? `${state.lastEvaluation.passed}/${state.lastEvaluation.total}` : "—");
-  setText("#eval-source-types", String(new Set(sources.map((source) => source.type || "TXT")).size));
+  setText("#eval-expect-abstain", String(state.goldenCases.filter((item) => item.expectAbstain).length));
+  renderProfileMetrics();
+  renderHeroCard();
 }
 
 // Re-run the golden questions against the local retriever and check each still

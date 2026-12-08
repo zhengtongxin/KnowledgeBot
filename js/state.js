@@ -8,10 +8,12 @@ const routeTitles = {
   docs: "Docs"
 };
 
+// What each profile really does: the evidence score a passage needs before the
+// assistant answers from it (see `threshold` in api/retrieve.js).
 const profileData = {
-  recall: { score: "86%", title: "Recall retrieval", copy: "Explores more candidates to surface the broadest set of relevant evidence.", meter: "78%", recall: "96%", precision: "82%", latency: "2.6s" },
-  balanced: { score: "91%", title: "Balanced retrieval", copy: "Strong evidence coverage with a tight, low-latency answer path.", meter: "91%", recall: "88%", precision: "93%", latency: "1.8s" },
-  precision: { score: "94%", title: "Precision retrieval", copy: "Keeps only high-confidence evidence when accuracy matters more than coverage.", meter: "96%", recall: "79%", precision: "97%", latency: "1.2s" }
+  recall: { title: "Recall retrieval", copy: "Accepts weaker matches, so more questions get an answer. Use it when a missing answer costs more than a loose one." },
+  balanced: { title: "Balanced retrieval", copy: "Needs a solid match before answering. The default for most knowledge bases." },
+  precision: { title: "Precision retrieval", copy: "Answers only on strong evidence and abstains otherwise. Use it when a wrong answer is costly." }
 };
 
 const implementationPrompt = `Build a multi-tenant KnowledgeBot Studio with Next.js, TypeScript, PostgreSQL + pgvector, S3-compatible storage, Redis-backed jobs, and provider-agnostic adapters.

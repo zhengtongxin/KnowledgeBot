@@ -145,7 +145,7 @@ def run_mode(browser, mode, files):
 
     page.click(".nav-item[data-route=chatbots]")
     page.click("[data-default-bot-chat]")
-    expected_generation = "Generation: gpt-oss" if mode == "B" else "Generation: deterministic-fallback"
+    expected_generation = "Generation: gpt-oss" if mode == "B" else "Generation: no model (quoted from evidence)"
 
     result = ask("How long do customers have to request a refund?")
     check("30 days" in result["answer"] and result["badge"] == "Grounded", f"answerable question grounded: {result['answer'][:80]!r}")

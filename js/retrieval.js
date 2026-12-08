@@ -278,7 +278,9 @@ function updateTrace(answer) {
   $(".trace-stats").innerHTML = `<span>${answer.chunks}</span><span>${answer.sources}</span><span>${latency}</span>`;
   const timelineDetails = $$(".timeline-item small");
   const generationMode = answer.trace?.generation?.mode || "retrieval only";
-  if (timelineDetails[0]) timelineDetails[0].textContent = `Retrieval: ${answer.retrievalMode || "local"} · Generation: ${generationMode}`;
+  const generationLabel = { "deterministic-fallback": "no model (quoted from evidence)", "retrieval only": "no model (quoted from evidence)" }[generationMode] || generationMode;
+  if (timelineDetails[0]) timelineDetails[0].textContent = `Retrieval: ${answer.retrievalMode || "local"} · Generation: ${generationLabel}`;
+  $(".trace-card")?.classList.toggle("abstained", Boolean(answer.abstained));
   const traceHeading = $(".trace-heading");
   let traceId = $(".trace-id", traceHeading);
   if (!traceId) {
@@ -305,9 +307,12 @@ function updateTrace(answer) {
       : `${retainedEvidence} evidence items · top score ${retrievalTrace.topScore || 0}${vectorStatus}`;
   }
   if (timelineDetails[3]) {
-    timelineDetails[3].textContent = retrievalTrace.checkpoints?.length
-      ? `${retrievalTrace.checkpoints.length} checkpoints · resume token ready`
-      : "Contradiction check passed";
+    const generation = answer.trace?.generation || {};
+    timelineDetails[3].textContent = answer.abstained
+      ? "Abstained · the evidence did not answer the question"
+      : generation.mode && generation.mode !== "deterministic-fallback" && generation.mode !== "retrieval only"
+        ? `Written by ${generation.model || generation.mode} from the evidence below`
+        : "Quoted from the best-matching passage (no model used)";
   }
   const badge = $(".trace-heading .badge");
   badge.textContent = answer.abstained ? "Abstained" : "Grounded";
