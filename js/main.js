@@ -376,6 +376,8 @@ async function initialize() {
   updateDates();
   setupInteractions();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  window.addEventListener("offline", () => showToast("You are offline · answers use this browser only"));
+  window.addEventListener("online", () => showToast("Back online · server answers are available again"));
   const viewSource = new URL(window.location.href).searchParams.get("view-source");
   if (viewSource) setTimeout(() => openSourceViewer(viewSource), 0);
   const route = window.location.hash.replace("#", "");

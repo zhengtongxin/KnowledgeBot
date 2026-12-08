@@ -4,7 +4,7 @@ import vm from "node:vm";
 import { loadAppSource } from "./helpers/load-app.mjs";
 
 const app = await loadAppSource();
-const start = app.indexOf("function localStem");
+const start = app.indexOf("// Mirrors wordTokens() in api/retrieve.js");
 const end = app.indexOf("function activeBotName");
 assert.ok(start >= 0 && end > start, "Local retrieval implementation was not found");
 

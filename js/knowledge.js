@@ -126,7 +126,7 @@ function openSourceContextEditor(sourceId) {
   backdrop.className = "confirm-backdrop";
   backdrop.id = "context-backdrop";
   const context = source.context || {};
-  backdrop.innerHTML = `<div class="modal context-modal" role="dialog" aria-modal="true" aria-labelledby="context-title"><button class="modal-close" data-close-context>×</button><div class="eyebrow">Source details</div><h2 id="context-title">${escapeHtml(source.name)}</h2><p>Authority and review date adjust ranking on the server: authoritative and recently reviewed sources are preferred, deprecated ones are ranked down. Owner and classification are notes for you.</p><div class="context-form"><label class="context-name">Name<input id="context-name" name="name" autocomplete="off" maxlength="120" value="${escapeHtml(source.name)}" /></label><label>Owner<input id="context-owner" name="owner" autocomplete="off" value="${escapeHtml(context.owner || "")}" /></label><label>Authority<select id="context-authority" name="authority"><option value="authoritative">Authoritative</option><option value="approved">Approved</option><option value="draft">Draft</option><option value="deprecated">Deprecated</option></select></label><label>Classification<select id="context-classification" name="classification"><option value="public">Public</option><option value="internal">Internal</option><option value="confidential">Confidential</option><option value="restricted">Restricted</option></select></label><label>Review date<input id="context-review-date" name="reviewDate" type="date" value="${escapeHtml(context.reviewDate || "")}" /></label></div><div class="confirm-actions"><button class="secondary-button" data-close-context>Cancel</button><button class="primary-button" data-save-context>Save context</button></div></div>`;
+  backdrop.innerHTML = `<div class="modal context-modal" role="dialog" aria-modal="true" aria-labelledby="context-title"><button type="button" class="modal-close" data-close-context aria-label="Close">×</button><div class="eyebrow">Source details</div><h2 id="context-title">${escapeHtml(source.name)}</h2><p>Authority and review date adjust ranking on the server: authoritative and recently reviewed sources are preferred, deprecated ones are ranked down. Owner and classification are notes for you.</p><div class="context-form"><label class="context-name">Name<input id="context-name" name="name" autocomplete="off" maxlength="120" value="${escapeHtml(source.name)}" /></label><label>Owner<input id="context-owner" name="owner" autocomplete="off" value="${escapeHtml(context.owner || "")}" /></label><label>Authority<select id="context-authority" name="authority"><option value="authoritative">Authoritative</option><option value="approved">Approved</option><option value="draft">Draft</option><option value="deprecated">Deprecated</option></select></label><label>Classification<select id="context-classification" name="classification"><option value="public">Public</option><option value="internal">Internal</option><option value="confidential">Confidential</option><option value="restricted">Restricted</option></select></label><label>Review date<input id="context-review-date" name="reviewDate" type="date" value="${escapeHtml(context.reviewDate || "")}" /></label></div><div class="confirm-actions"><button class="secondary-button" data-close-context>Cancel</button><button class="primary-button" data-save-context>Save context</button></div></div>`;
   document.body.appendChild(backdrop);
   trapFocus(backdrop);
   $("#context-authority", backdrop).value = context.authority || "draft";
@@ -160,7 +160,7 @@ function openPasteText() {
   const backdrop = document.createElement("div");
   backdrop.className = "confirm-backdrop";
   backdrop.id = "paste-backdrop";
-  backdrop.innerHTML = `<form class="modal paste-modal" role="dialog" aria-modal="true" aria-labelledby="paste-title"><button type="button" class="modal-close" data-close-paste aria-label="Close">×</button><div class="eyebrow">New source</div><h2 id="paste-title">Paste text</h2><p>The assistant will answer from this text. It stays in this browser.</p><label>Name<input id="paste-name" name="name" autocomplete="off" maxlength="120" placeholder="Returns policy" required /></label><label>Text<textarea id="paste-content" name="content" rows="10" maxlength="200000" placeholder="Paste or type the content here…" required></textarea></label><div class="confirm-actions"><button type="button" class="secondary-button" data-close-paste>Cancel</button><button type="submit" class="primary-button">Add source →</button></div></form>`;
+  backdrop.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="paste-title"><form class="paste-modal"><button type="button" class="modal-close" data-close-paste aria-label="Close">×</button><div class="eyebrow">New source</div><h2 id="paste-title">Paste text</h2><p>The assistant will answer from this text. It stays in this browser.</p><label>Name<input id="paste-name" name="name" autocomplete="off" maxlength="120" placeholder="Returns policy" required /></label><label>Text<textarea id="paste-content" name="content" rows="10" maxlength="200000" placeholder="Paste or type the content here…" required></textarea></label><div class="confirm-actions"><button type="button" class="secondary-button" data-close-paste>Cancel</button><button type="submit" class="primary-button">Add source →</button></div></form></div>`;
   document.body.appendChild(backdrop);
   trapFocus(backdrop);
   $("#paste-name", backdrop).focus();
@@ -201,7 +201,7 @@ function openSourceViewer(sourceId) {
   const backdrop = document.createElement("div");
   backdrop.className = "search-backdrop";
   backdrop.id = "source-viewer-backdrop";
-  backdrop.innerHTML = `<div class="source-viewer-dialog" role="dialog" aria-modal="true" aria-labelledby="source-viewer-title"><button class="modal-close" data-close-source-viewer>×</button><div class="eyebrow">Knowledge source</div><h2 id="source-viewer-title">${escapeHtml(source.name)}</h2><p>${source.content ? `The text the assistant searches for this source · ${source.content.trim().split(/\s+/).length.toLocaleString()} words.` : "No text was extracted from this source, so it cannot be searched."}</p><input class="source-find" id="source-find" type="search" placeholder="Find in this source" aria-label="Find in this source" /><pre class="source-preview" id="source-preview">${escapeHtml(source.content || "No text content.")}</pre><div class="confirm-actions"><button class="secondary-button" data-close-source-viewer>Close</button><button class="primary-button" data-copy-source>Copy source text</button></div></div>`;
+  backdrop.innerHTML = `<div class="source-viewer-dialog" role="dialog" aria-modal="true" aria-labelledby="source-viewer-title"><button type="button" class="modal-close" data-close-source-viewer aria-label="Close">×</button><div class="eyebrow">Knowledge source</div><h2 id="source-viewer-title">${escapeHtml(source.name)}</h2><p>${source.content ? `The text the assistant searches for this source · ${source.content.trim().split(/\s+/).length.toLocaleString()} words.` : "No text was extracted from this source, so it cannot be searched."}</p><input class="source-find" id="source-find" type="search" placeholder="Find in this source" aria-label="Find in this source" /><pre class="source-preview" id="source-preview" tabindex="0" aria-label="Source text">${escapeHtml(source.content || "No text content.")}</pre><div class="confirm-actions"><button class="secondary-button" data-close-source-viewer>Close</button><button class="primary-button" data-copy-source>Copy source text</button></div></div>`;
   document.body.appendChild(backdrop);
   trapFocus(backdrop);
   // Highlight matches as you type; the text is escaped before any markup is added.
@@ -469,8 +469,17 @@ function answersBySource(traces = state.traceLog) {
   return [...counts.entries()].sort((a, b) => b[1] - a[1]);
 }
 
+// Splitting megabytes of text on every render is wasteful; count once per distinct text.
+const sentenceCountCache = new Map();
 function countSentences(text) {
-  return localSentences(text).length;
+  const value = String(text || "");
+  if (!value) return 0;
+  const key = `${value.length}:${value.slice(0, 64)}:${value.slice(-64)}`;
+  if (!sentenceCountCache.has(key)) {
+    if (sentenceCountCache.size > 200) sentenceCountCache.clear();
+    sentenceCountCache.set(key, localSentences(value).length);
+  }
+  return sentenceCountCache.get(key);
 }
 
 const formatLatency = (ms) => Number.isFinite(ms) ? `${Math.max(ms / 1000, 0.1).toFixed(1)}s` : "—";
@@ -529,11 +538,11 @@ function renderTraceRows() {
   });
   const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   if (!state.traceLog.length) {
-    rows.innerHTML = `<div class="empty-state">No traces yet. Every question you ask in the chat is recorded here with its confidence, latency and sources.</div>`;
+    rows.innerHTML = `<div class="empty-state" role="row"><span role="cell">No traces yet. Every question you ask in the chat is recorded here with its confidence, latency and sources.</span></div>`;
     return;
   }
   if (!matches.length) {
-    rows.innerHTML = `<div class="empty-state">No traces match this filter.</div>`;
+    rows.innerHTML = `<div class="empty-state" role="row"><span role="cell">No traces match this filter.</span></div>`;
     return;
   }
   rows.innerHTML = matches.map((trace) => {

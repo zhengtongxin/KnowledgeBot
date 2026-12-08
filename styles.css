@@ -829,7 +829,8 @@ kbd {
 /* Paste-text dialog, upload note, sidebar note, clickable source names */
 .upload-note { margin: 12px 2px 0; color: var(--dim); font-size: 12px; line-height: 1.5; }
 .sidebar-note { margin: 12px 11px 2px; color: var(--dim); font-size: 12px; line-height: 1.5; }
-.paste-modal { width: min(560px, 100%); display: grid; gap: 14px; }
+.paste-modal { display: grid; gap: 14px; }
+.modal:has(> .paste-modal) { width: min(560px, 100%); }
 .paste-modal > p { margin: 0; color: var(--muted); line-height: 1.55; }
 .modal textarea { width: 100%; min-height: 180px; resize: vertical; padding: 11px 12px; border: 1px solid var(--line-strong); border-radius: 9px; color: var(--text); background: rgba(4, 14, 25, .45); font: inherit; line-height: 1.5; }
 .modal textarea:focus { border-color: var(--lime); outline: none; }
@@ -960,3 +961,18 @@ textarea:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
 
 .settings-form label > span { flex: 1 1 auto; min-width: 0; }
 .settings-form select { width: auto; min-width: 150px; flex: none; }
+
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Comfortable touch targets on phones */
+@media (max-width: 780px) {
+  .icon-button, .source-delete, .source-context-button, .modal-close { min-width: 40px; min-height: 40px; }
+  .text-button { padding-block: 8px; }
+  .segmented-control button { min-height: 40px; }
+}
+
+.search-results small, .workspace-option small { color: var(--muted); }
+
+.not-found { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; }
+.not-found h1 { margin: 6px 0 0; font-size: 28px; letter-spacing: -.03em; }
+.not-found p { margin: 0 0 8px; color: var(--muted); }
+.noscript { margin: 0; padding: 14px 18px; color: var(--bg); background: var(--lime); text-align: center; font-weight: 700; }

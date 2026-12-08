@@ -1,3 +1,32 @@
+// Mirrors wordTokens() in api/retrieve.js: words in any script, with Chinese,
+// Japanese and Korean runs indexed as overlapping character pairs.
+const localCjkChar = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]/;
+const localCjkRuns = /([\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]+)/;
+const localCjkStopPattern = /什么|怎么办|怎么|怎样|如何|多少|哪些|哪个|哪里|是否|可以|能否|请问|我们|你们|他们|有没有|没有|一个|这个|那个|[的了是吗呢有在和与及或谁哪何]/;
+
+function localWordTokens(text, forQuery = false) {
+  const tokens = [];
+  for (const piece of String(text || "").toLowerCase().split(/[^\p{L}\p{N}]+/u)) {
+    if (!piece) continue;
+    for (const run of piece.split(localCjkRuns)) {
+      if (!run) continue;
+      if (!localCjkChar.test(run)) {
+        tokens.push(run);
+        continue;
+      }
+      // A question drops its function words first ("年假有多少天" -> 年假, 天).
+      const segments = forQuery ? run.split(localCjkStopPattern).filter(Boolean) : [run];
+      for (const segment of segments) {
+        if (segment.length === 1) tokens.push(segment);
+        else for (let index = 0; index < segment.length - 1; index += 1) tokens.push(segment.slice(index, index + 2));
+      }
+    }
+  }
+  return tokens;
+}
+
+const localIsQueryTerm = (term) => localCjkChar.test(term) || (term.length > 2 && !localStopWords.has(term));
+
 function localStem(term) {
   const irregular = {
     unified: "unify",
@@ -97,25 +126,36 @@ function localLabelTableRows(content) {
   return output.join("\n");
 }
 
+// Mirrors csvAsTable() in api/retrieve.js. A CSV file is a table too: when every line has the same number of commas
+// (and there are at least a header and two rows), read it as one.
+function localCsvAsTable(content) {
+  const lines = String(content || "").split("\n").map((line) => line.trim()).filter(Boolean);
+  if (lines.length < 3 || lines.some((line) => line.includes("\t"))) return content;
+  const commas = (line) => line.split(",").length - 1;
+  const width = commas(lines[0]);
+  if (width < 1 || /[.!?。]$/.test(lines[0]) || lines.some((line) => commas(line) !== width)) return content;
+  return lines.map((line) => line.split(",").map((cell) => cell.trim().replace(/^"(.*)"$/, "$1")).join("\t")).join("\n");
+}
+
 // Mirrors sentencesFor() in api/retrieve.js: headings label sections and are
 // never evidence, and sections that instruct the assistant are skipped.
 function localSentences(content) {
   const instructionHeading = /^(response|answer|answering|assistant|bot|chatbot)\s+(policy|policies|instructions|rules|guidelines)$/i;
   const sentences = [];
   let inInstructionSection = false;
-  localLabelTableRows(content).split(/\n+/).forEach((rawLine) => {
+  localLabelTableRows(localCsvAsTable(content)).split(/\n+/).forEach((rawLine) => {
     const line = rawLine.trim();
     if (!line) return;
     const isBullet = /^[-•]/.test(line);
     // A delimited record (tab-separated table row, "| a | b |" row, CSV row) is data, never a heading.
     const isDelimitedRow = /\t|^\||,\S/.test(line);
-    const isHeading = /^#{1,6}\s/.test(line) || (!isDelimitedRow && !/[.!?:;]$/.test(line) && !/\d/.test(line) && line.split(/\s+/).length <= 6);
+    const isHeading = /^#{1,6}\s/.test(line) || (!isDelimitedRow && !/[.!?:;。！？：；]$/.test(line) && !/\d/.test(line) && (localCjkChar.test(line) ? line.length <= 14 : line.split(/\s+/).length <= 6));
     if (!isBullet && isHeading) {
       inInstructionSection = instructionHeading.test(line.replace(/^#+\s*/, "").replace(/[*_`#]+/g, "").trim());
       return;
     }
     if (inInstructionSection) return;
-    line.replace(/^[-•]\s*/, "").split(/(?<=[.!?])\s+/).map((sentence) => sentence.trim()).filter(Boolean).forEach((sentence) => sentences.push(sentence));
+    line.replace(/^[-•]\s*/, "").split(/(?<=[.!?])\s+|(?<=[。！？])/).map((sentence) => sentence.trim()).filter(Boolean).forEach((sentence) => sentences.push(sentence));
   });
   return sentences;
 }
@@ -125,7 +165,7 @@ const localGenericQuestionTerms = new Set(["use", "mean", "know", "say", "descri
 const localSynthesisIntent = /\b(who is|tell me about|background|experience|career|current|now|today|job|working|role|position|what did .* (build|do|achieve)|what .* (build|achieve)|what roles|what technologies|how did)\b/i;
 
 function findTextEvidenceList(question, sources = state.sources) {
-  const terms = question.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2 && !localStopWords.has(term)).map(localStem);
+  const terms = localWordTokens(question, true).filter(localIsQueryTerm).map(localStem);
   const entityTerms = localQuestionEntities(question, sources);
   if (!terms.length) return [];
   // Mirrors api/retrieve.js: for a specific question, a sentence that only
@@ -138,13 +178,14 @@ function findTextEvidenceList(question, sources = state.sources) {
     if (!source.content) return;
     localSentences(source.content).forEach((sentence) => {
       const normalized = sentence.toLowerCase();
-      const normalizedStems = normalized.split(/[^a-z0-9]+/).filter(Boolean).map(localStem);
+      const normalizedStems = localWordTokens(normalized).map(localStem);
       const normalizedTokens = new Set(normalizedStems);
-      const matchesTerm = (term) => [term, ...(localConceptVariants[term] || []).map(localStem)].some((variant) => normalizedTokens.has(variant));
+      // A lone CJK character left over from a question ("天") is matched in the text itself.
+      const matchesTerm = (term) => [term, ...(localConceptVariants[term] || []).map(localStem)].some((variant) => normalizedTokens.has(variant))
+        || (term.length === 1 && localCjkChar.test(term) && normalized.includes(term));
       if (requireContentMatch && !contentTerms.some(matchesTerm)) return;
       const totalScore = terms.reduce((total, term) => {
-        const variants = [term, ...(localConceptVariants[term] || []).map(localStem)];
-        return total + (variants.some((variant) => normalizedTokens.has(variant)) ? 1 : 0);
+        return total + (matchesTerm(term) ? 1 : 0);
       }, 0)
         + entityTerms.reduce((bonus, entity) => bonus + (localMentions(entity, sentence) ? 1 : 0), 0);
       const score = totalScore;
@@ -165,9 +206,9 @@ function findTextEvidence(question, sources = state.sources) {
 function dedupeLocalEvidence(items) {
   const selected = [];
   items.forEach((item) => {
-    const tokens = new Set(item.sentence.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(localStem));
+    const tokens = new Set(localWordTokens(item.sentence).map(localStem));
     const duplicate = selected.some((existing) => {
-      const existingTokens = new Set(existing.sentence.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(localStem));
+      const existingTokens = new Set(localWordTokens(existing.sentence).map(localStem));
       const intersection = [...tokens].filter((token) => existingTokens.has(token)).length;
       return intersection / Math.max(Math.min(tokens.size, existingTokens.size), 1) >= 0.78;
     });
@@ -205,7 +246,7 @@ function answerFor(question, sources = state.sources) {
         candidates: matches.length,
         retainedEvidence: answerEvidence.length,
         topScore: evidence.score,
-        queryTerms: normalized.split(/[^a-z0-9]+/).filter((term) => term.length > 2 && !localStopWords.has(term)).map(localStem),
+        queryTerms: localWordTokens(normalized, true).filter(localIsQueryTerm).map(localStem),
         checkpoints: ["query.received", "sources.scoped", "evidence.retrieved", "policy.checked", "answer.ready"],
         vector: { used: false, model: "local lexical fallback", topScore: 0 },
         ranking: "local-tf-idf+concept+entity"

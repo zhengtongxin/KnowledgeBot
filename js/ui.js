@@ -185,11 +185,16 @@ function navigate(route, updateHistory = true) {
   if (!routeTitles[route]) return;
   state.route = route;
   $$(".page").forEach((page) => page.classList.toggle("active", page.id === `page-${route}`));
-  $$(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.route === route));
+  $$(".nav-item").forEach((item) => {
+    const current = item.dataset.route === route;
+    item.classList.toggle("active", current);
+    if (current) item.setAttribute("aria-current", "page");
+    else item.removeAttribute("aria-current");
+  });
   $("#breadcrumb-title").textContent = routeTitles[route];
   document.title = `${routeTitles[route]} — KnowledgeBot Studio`;
   if (updateHistory && window.location.hash !== `#${route}`) history.pushState({ route }, "", `#${route}`);
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 }
 
 function upgradeRouteLinks() {
@@ -221,7 +226,13 @@ function enhanceStaticAccessibility() {
   });
   $(".brand")?.setAttribute("translate", "no");
   const workspaceSwitcher = $(".workspace-switcher");
-  if (workspaceSwitcher) workspaceSwitcher.setAttribute("aria-label", `Switch workspace: ${state.workspaceName}`);
+  if (workspaceSwitcher) {
+    // The visible "Workspace <name>" text is the accessible name; decoration stays out of it.
+    workspaceSwitcher.removeAttribute("aria-label");
+    workspaceSwitcher.title = "Switch workspace";
+    workspaceSwitcher.setAttribute("aria-haspopup", "dialog");
+    $$(".workspace-avatar, .chevron", workspaceSwitcher).forEach((element) => element.setAttribute("aria-hidden", "true"));
+  }
   const mainDialog = $("#modal-backdrop .modal");
   if (mainDialog) {
     mainDialog.setAttribute("role", "dialog");
@@ -443,7 +454,7 @@ function openWorkspaceSwitcher() {
   const backdrop = document.createElement("div");
   backdrop.className = "confirm-backdrop";
   backdrop.id = "workspace-backdrop";
-  backdrop.innerHTML = `<div class="modal workspace-modal" role="dialog" aria-modal="true" aria-labelledby="workspace-title"><button class="modal-close" data-close-workspace>×</button><div class="eyebrow">Workspace</div><h2 id="workspace-title">Switch workspace</h2><p>Each workspace keeps separate sources, chatbots, memory and evaluation feedback.</p><div id="workspace-list" class="workspace-list"></div><form id="workspace-create-form" class="workspace-create-form"><input id="workspace-new-name" name="workspaceName" placeholder="New workspace name…" autocomplete="off" required /><button class="primary-button compact" type="submit">Create workspace</button></form><div class="workspace-management"><form id="workspace-rename-form" class="workspace-create-form"><input id="workspace-current-name" name="workspaceName" autocomplete="off" value="${escapeHtml(state.workspaceName)}" /><button class="secondary-button compact" type="submit">Rename current</button></form>${state.workspaceId === "default" ? "" : `<button class="danger-button" data-delete-workspace>Delete current workspace</button>`}</div></div>`;
+  backdrop.innerHTML = `<div class="modal workspace-modal" role="dialog" aria-modal="true" aria-labelledby="workspace-title"><button type="button" class="modal-close" data-close-workspace aria-label="Close">×</button><div class="eyebrow">Workspace</div><h2 id="workspace-title">Switch workspace</h2><p>Each workspace keeps separate sources, chatbots, memory and evaluation feedback.</p><div id="workspace-list" class="workspace-list"></div><form id="workspace-create-form" class="workspace-create-form"><input id="workspace-new-name" name="workspaceName" placeholder="New workspace name…" autocomplete="off" required /><button class="primary-button compact" type="submit">Create workspace</button></form><div class="workspace-management"><form id="workspace-rename-form" class="workspace-create-form"><input id="workspace-current-name" name="workspaceName" autocomplete="off" aria-label="Rename this workspace" value="${escapeHtml(state.workspaceName)}" /><button class="secondary-button compact" type="submit">Rename current</button></form>${state.workspaceId === "default" ? "" : `<button class="danger-button" data-delete-workspace>Delete current workspace</button>`}</div></div>`;
   document.body.appendChild(backdrop);
   trapFocus(backdrop);
   const list = $("#workspace-list", backdrop);

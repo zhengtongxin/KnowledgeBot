@@ -1,7 +1,7 @@
 {
   "name": "KnowledgeBot Studio",
   "short_name": "KnowledgeBot",
-  "description": "Turn growing business knowledge into grounded, answer-only chatbots.",
+  "description": "Ask questions and get answers only from your own documents, with the evidence shown.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -12,7 +12,28 @@
       "src": "/favicon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ],
+  "id": "/",
+  "categories": [
+    "productivity",
+    "business"
+  ],
+  "shortcuts": [
+    {
+      "name": "Ask a question",
+      "url": "/#chat"
+    },
+    {
+      "name": "Add a source",
+      "url": "/#knowledge"
     }
   ]
 }

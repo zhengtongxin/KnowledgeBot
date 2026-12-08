@@ -62,9 +62,39 @@ function canonicalConcept(term) {
   return CONCEPT_LOOKUP[term] || term;
 }
 
+// Words in any script. Chinese, Japanese and Korean have no spaces between
+// words, so a run of those characters is indexed as overlapping character
+// pairs ("退货政策" -> 退货, 货政, 政策), the usual dictionary-free approach.
+const CJK_CHAR = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]/;
+const CJK_RUNS = /([\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]+)/;
+const CJK_STOP_PATTERN = /什么|怎么办|怎么|怎样|如何|多少|哪些|哪个|哪里|是否|可以|能否|请问|我们|你们|他们|有没有|没有|一个|这个|那个|[的了是吗呢有在和与及或谁哪何]/;
+
+function wordTokens(text, forQuery = false) {
+  const tokens = [];
+  for (const piece of String(text || "").toLowerCase().split(/[^\p{L}\p{N}]+/u)) {
+    if (!piece) continue;
+    for (const run of piece.split(CJK_RUNS)) {
+      if (!run) continue;
+      if (!CJK_CHAR.test(run)) {
+        tokens.push(run);
+        continue;
+      }
+      // A question drops its function words first ("年假有多少天" -> 年假, 天).
+      const segments = forQuery ? run.split(CJK_STOP_PATTERN).filter(Boolean) : [run];
+      for (const segment of segments) {
+        if (segment.length === 1) tokens.push(segment);
+        else for (let index = 0; index < segment.length - 1; index += 1) tokens.push(segment.slice(index, index + 2));
+      }
+    }
+  }
+  return tokens;
+}
+
 function termsFor(question) {
   return [...new Set(
-    question.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2 && !STOP_WORDS.has(term)).map(stemToken)
+    wordTokens(question, true)
+      .filter((term) => CJK_CHAR.test(term) || (term.length > 2 && !STOP_WORDS.has(term)))
+      .map(stemToken)
   )];
 }
 
@@ -79,7 +109,7 @@ function stemToken(token) {
 }
 
 function tokensFor(text) {
-  return text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(stemToken);
+  return wordTokens(text).map(stemToken);
 }
 
 function countOccurrences(tokens, term) {
@@ -108,8 +138,8 @@ function conceptOccurrences(tokens, term) {
 }
 
 function phraseBonus(question, sentence) {
-  const query = question.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-  const normalized = sentence.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const query = question.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const normalized = sentence.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   if (query.length > 8 && normalized.includes(query)) return 5;
   const words = query.split(" ");
   const questionBigrams = words.slice(0, -1).map((word, index) => `${word} ${words[index + 1]}`);
@@ -274,7 +304,9 @@ const DELIMITED_ROW = /\t|^\||,\S/;
 function isHeading(line) {
   if (/^#{1,6}\s/.test(line)) return true;
   if (DELIMITED_ROW.test(line)) return false;
-  return !/[.!?:;]$/.test(line) && !/\d/.test(line) && line.split(/\s+/).length <= 6;
+  // Headings are short and unpunctuated. Text without spaces between words is measured in characters.
+  const short = CJK_CHAR.test(line) ? line.length <= 14 : line.split(/\s+/).length <= 6;
+  return !/[.!?:;。！？：；]$/.test(line) && !/\d/.test(line) && short;
 }
 
 // A tab-separated table (how DOCX tables are extracted) starts with a header
@@ -306,10 +338,21 @@ function labelTableRows(content) {
   return output.join("\n");
 }
 
+// A CSV file is a table too: when every line has the same number of commas
+// (and there are at least a header and two rows), read it as one.
+function csvAsTable(content) {
+  const lines = String(content || "").split("\n").map((line) => line.trim()).filter(Boolean);
+  if (lines.length < 3 || lines.some((line) => line.includes("\t"))) return content;
+  const commas = (line) => line.split(",").length - 1;
+  const width = commas(lines[0]);
+  if (width < 1 || /[.!?。]$/.test(lines[0]) || lines.some((line) => commas(line) !== width)) return content;
+  return lines.map((line) => line.split(",").map((cell) => cell.trim().replace(/^"(.*)"$/, "$1")).join("\t")).join("\n");
+}
+
 function sentencesFor(content) {
   const sentences = [];
   let inInstructionSection = false;
-  for (const rawLine of labelTableRows(content).split(/\n+/)) {
+  for (const rawLine of labelTableRows(csvAsTable(content)).split(/\n+/)) {
     const line = rawLine.trim();
     if (!line) continue;
     const isBullet = /^\s*[-•]/.test(rawLine);
@@ -319,7 +362,7 @@ function sentencesFor(content) {
       continue;
     }
     if (inInstructionSection) continue;
-    line.replace(/^[-•]\s*/, "").split(/(?<=[.!?])\s+/)
+    line.replace(/^[-•]\s*/, "").split(/(?<=[.!?])\s+|(?<=[。！？])/)
       .map((sentence) => sentence.trim())
       .filter(Boolean)
       .forEach((sentence) => sentences.push(sentence));
@@ -409,7 +452,7 @@ function retrieveEvidence(question, sources, options = {}) {
   const candidates = [];
   const frequencies = documentFrequencies(sources, terms);
   const documentCount = Math.max(sources.length, 1);
-  const normalizedQuestion = question.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const normalizedQuestion = question.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const seenSentences = new Set();
   let duplicatesSuppressed = 0;
   // Search terms may include earlier turns (for follow-ups), but what the user
@@ -436,7 +479,7 @@ function retrieveEvidence(question, sources, options = {}) {
     const provenanceWeight = sourceWeight(source);
     const sourceSentences = sentencesFor(source.content);
     for (const [position, sentence] of sourceSentences.entries()) {
-      const signature = `${sourceName.toLowerCase()}:${sentence.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()}`;
+      const signature = `${sourceName.toLowerCase()}:${sentence.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()}`;
       if (seenSentences.has(signature)) {
         duplicatesSuppressed += 1;
         continue;
@@ -447,7 +490,8 @@ function retrieveEvidence(question, sources, options = {}) {
       let rawScore = 0;
       let matchedTermCount = 0;
       for (const term of terms) {
-        const occurrences = conceptOccurrences(tokens, term);
+        // A lone CJK character left over from a question ("天") is matched in the text itself.
+        const occurrences = conceptOccurrences(tokens, term) || (term.length === 1 && CJK_CHAR.test(term) && sentence.includes(term) ? 1 : 0);
         if (!occurrences) continue;
         matchedTermCount += 1;
         const documentFrequency = frequencies.get(term) || 1;

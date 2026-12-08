@@ -1,5 +1,5 @@
-const CACHE_NAME = "knowledgebot-studio-v13";
-const APP_SHELL = ["/", "/index.html", "/styles.css?v=9", "/js/state.js?v=13", "/js/ui.js?v=13", "/js/knowledge.js?v=13", "/js/retrieval.js?v=13", "/js/chat.js?v=13", "/js/docx.js?v=13", "/js/main.js?v=13", "/samples/northwind-handbook.md", "/favicon.svg", "/manifest.json"];
+const CACHE_NAME = "knowledgebot-studio-v14";
+const APP_SHELL = ["/", "/index.html", "/styles.css?v=10", "/js/state.js?v=14", "/js/ui.js?v=14", "/js/knowledge.js?v=14", "/js/retrieval.js?v=14", "/js/chat.js?v=14", "/js/docx.js?v=14", "/js/main.js?v=14", "/samples/northwind-handbook.md", "/favicon.svg", "/icon-maskable.svg", "/manifest.json"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)));
@@ -15,13 +15,22 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+  const url = new URL(event.request.url);
+  // API answers are never cached: a stale health or retrieval response would mislead.
+  if (url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
   event.respondWith(
     fetch(event.request).then((response) => {
-      if (response.ok && new URL(event.request.url).origin === self.location.origin) {
+      if (response.ok) {
         const copy = response.clone();
         caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
       }
       return response;
-    }).catch(() => caches.match(event.request))
+    }).catch(async () => {
+      const cached = await caches.match(event.request);
+      if (cached) return cached;
+      // Offline page loads (for example /?demo=...) fall back to the cached app shell.
+      if (event.request.mode === "navigate") return (await caches.match("/")) || Response.error();
+      return Response.error();
+    })
   );
 });

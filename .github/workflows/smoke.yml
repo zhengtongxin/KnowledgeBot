@@ -35,3 +35,4 @@ jobs:
       - run: node tests/backend-hardening.test.mjs
       - run: node tests/prompt-injection.test.mjs
       - run: node tests/docx-extract.test.mjs
+      - run: node tests/multilingual.test.mjs

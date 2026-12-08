@@ -28,6 +28,7 @@ function fitSourcesToBudget(sources, limitBytes) {
 }
 
 function serverFailureMode(error) {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return "local fallback (offline)";
   if (error?.timedOut || error?.name === "AbortError") return "local fallback (server timed out)";
   if (error?.status === 429) {
     const header = String(error.retryAfter ?? "").trim();

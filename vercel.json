@@ -27,11 +27,15 @@
         {
           "key": "X-Frame-Options",
           "value": "DENY"
+        },
+        {
+          "key": "Cross-Origin-Opener-Policy",
+          "value": "same-origin"
         }
       ]
     },
     {
-      "source": "/(js/.*|styles.css|favicon.svg|manifest.json)",
+      "source": "/(js/.*|samples/.*|styles.css|favicon.svg|icon-maskable.svg|og.png|manifest.json)",
       "headers": [
         {
           "key": "Cache-Control",
