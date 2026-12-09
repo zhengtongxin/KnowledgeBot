@@ -1,0 +1,1 @@
+pdf.js 4.10.38 (pdfjs-dist), Apache-2.0. Files copied unmodified from the npm package: build/pdf.min.mjs and build/pdf.worker.min.mjs (renamed to .js so every host serves them with a JavaScript MIME type), cmaps/. Loaded only when a PDF is uploaded.

@@ -7,7 +7,9 @@ Live site: https://knowledgebot-studio.vercel.app
 ## Current experience
 
 - Workspace dashboard where every number is measured from this workspace (no preset figures)
-- File upload, pasted-text sources and a loadable sample handbook; no external connectors
+- File upload (PDF, DOCX and text formats, all read in the browser), pasted-text sources and a loadable sample handbook; no external connectors
+- A question about a section ("What does the handbook say about leave?") is answered from that section
+- Golden questions run through the same path as the chat and can be written by hand; traces expand to show the answer and its passages
 - First-run guide, `/` to jump to the question box, Enter to send and Shift+Enter for a new line
 - Questions and sources in any script; Chinese, Japanese and Korean text is indexed as character pairs and answered in Chinese
 - Chat answers show their sources, with ask-again, flag-for-review and Markdown export
@@ -16,7 +18,7 @@ Live site: https://knowledgebot-studio.vercel.app
 - Accessibility checked with axe-core on every page and dialog at desktop and phone sizes
 - Phone layout with a labelled bottom navigation bar
 - Browser-side retrieval for uploaded `.txt`, `.md`, `.csv`, `.json` and `.docx` content (DOCX text is extracted locally, with no library)
-- PDF, image and audio uploads are stored and listed as "Stored · not searchable"; their content is not read yet
+- Scanned PDFs (no text layer), images and audio are stored and listed as "Stored · not searchable"; there is no OCR or transcription
 - Ephemeral server-side retrieval API with local fallback
 - Persistent IndexedDB source storage with `localStorage` metadata fallback
 - Recall, Balanced, and Precision retrieval profiles
@@ -41,7 +43,7 @@ Open http://localhost:4173.
 
 ## Prototype boundary
 
-The deployed site is an interactive front-end prototype. Text and DOCX files up to 25MB are read locally in the browser, with the first 200K characters indexed. DOCX extraction (`js/docx.js`) reads body text, tables, hyperlinks, tracked insertions, footnotes and endnotes, skips headers, footers and deleted text, and stops decompressing after 8MB of XML. PDF, images and audio are stored but not read, so they are not searchable; OCR, transcription and production ingestion are not implemented in the prototype. The production target is documented in the site's Docs section:
+The deployed site is an interactive front-end prototype. PDF, DOCX and text files up to 25MB are read locally in the browser (PDFs with pdf.js, vendored under `vendor/pdfjs`), with the first 200K characters indexed. DOCX extraction (`js/docx.js`) reads body text, tables, hyperlinks, tracked insertions, footnotes and endnotes, skips headers, footers and deleted text, and stops decompressing after 8MB of XML. PDF, images and audio are stored but not read, so they are not searchable; OCR, transcription and production ingestion are not implemented in the prototype. The production target is documented in the site's Docs section:
 
 - Next.js and TypeScript
 - PostgreSQL with pgvector

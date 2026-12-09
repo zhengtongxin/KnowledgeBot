@@ -2,7 +2,9 @@
 function emptySourceState(type) {
   return {
     status: "Stored",
-    detail: ["TXT", "DOCX"].includes(type) ? "Stored · no text found · not searchable" : `Stored · ${type} content is not read in this prototype · not searchable`
+    detail: type === "PDF"
+      ? "Stored · no text layer found (a scanned PDF needs OCR first) · not searchable"
+      : ["TXT", "DOCX"].includes(type) ? "Stored · no text found · not searchable" : `Stored · ${type} content is not read in this prototype · not searchable`
   };
 }
 
@@ -43,7 +45,7 @@ function addSource(name, type = "PDF", content = "") {
   const truncated = content.length > 200000;
   if (wordCount) {
     source.status = "Indexed";
-    source.detail = `${wordCount.toLocaleString()} words${type === "DOCX" ? " extracted from DOCX" : ""} · added ${new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date())}${truncated ? " · only the first 200,000 characters are searchable" : ""}`;
+    source.detail = `${wordCount.toLocaleString()} words${type === "DOCX" ? " extracted from DOCX" : type === "PDF" ? " extracted from PDF" : ""} · added ${new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date())}${truncated ? " · only the first 200,000 characters are searchable" : ""}`;
   } else {
     Object.assign(source, emptySourceState(type));
   }
@@ -449,6 +451,10 @@ function recordTrace(question, answer) {
     latencyMs: Number.isFinite(answer.latencyMs) ? Math.round(answer.latencyMs) : null,
     mode: answer.retrievalMode || "local",
     sources: sources.slice(0, 6),
+    // Enough to review the answer later without re-asking: its text and the passages behind it.
+    answer: String(answer.text || "").slice(0, 600),
+    evidence: (answer.evidence || []).slice(0, 4).map((item) => ({ sourceName: String(item.sourceName || "").slice(0, 160), text: String(item.passage || item.sentence || "").replace(/\s+/g, " ").trim().slice(0, 320) })),
+    generation: String(answer.trace?.generation?.model || answer.trace?.generation?.mode || "").slice(0, 80),
     at: new Date().toISOString()
   });
   state.traceLog = state.traceLog.slice(0, 100);
@@ -555,7 +561,10 @@ function renderTraceRows() {
   rows.innerHTML = matches.map((trace) => {
     const confidence = Number.parseInt(trace.confidence, 10) || 0;
     const sources = (trace.sources || []).length ? trace.sources.map(escapeHtml).join(", ") : "no source used";
-    return `<div class="trace-row" role="row"><span role="cell"><b>${escapeHtml(trace.question)}</b><small>${escapeHtml(dateFormat.format(new Date(trace.at)))} · ${escapeHtml(trace.mode)} · ${sources}</small></span><span class="table-pill" role="cell">${escapeHtml(trace.profile)}</span><span role="cell"><b class="${trace.abstained ? "warning" : confidence >= 70 ? "good" : "warning"}">${trace.abstained ? "—" : escapeHtml(trace.confidence)}</b></span><span role="cell">${formatLatency(trace.latencyMs)}</span><span role="cell"><span class="badge ${trace.abstained ? "warning" : "success"}">${trace.abstained ? "Abstained" : "Grounded"}</span></span><span role="cell"><button type="button" class="text-button" data-ask-again="${escapeHtml(trace.question)}">Ask again →</button></span></div>`;
+    const detail = trace.answer
+      ? `<div class="trace-detail" role="row" hidden><div role="cell"><b>Answer${trace.generation ? ` · ${escapeHtml(trace.generation)}` : ""}</b><p>${escapeHtml(trace.answer)}</p>${(trace.evidence || []).length ? `<b>Evidence</b><ul>${trace.evidence.map((item) => `<li><span>${escapeHtml(item.sourceName)}</span>${escapeHtml(item.text)}</li>`).join("")}</ul>` : ""}<small>Trace ${escapeHtml(trace.id)}</small></div></div>`
+      : "";
+    return `<div class="trace-row" role="row"><span role="cell">${trace.answer ? `<button type="button" class="trace-toggle" data-trace-toggle aria-expanded="false">${escapeHtml(trace.question)}</button>` : `<b>${escapeHtml(trace.question)}</b>`}<small>${escapeHtml(dateFormat.format(new Date(trace.at)))} · ${escapeHtml(trace.mode)} · ${sources}</small></span><span class="table-pill" role="cell">${escapeHtml(trace.profile)}</span><span role="cell"><b class="${trace.abstained ? "warning" : confidence >= 70 ? "good" : "warning"}">${trace.abstained ? "—" : escapeHtml(trace.confidence)}</b></span><span role="cell">${formatLatency(trace.latencyMs)}</span><span role="cell"><span class="badge ${trace.abstained ? "warning" : "success"}">${trace.abstained ? "Abstained" : "Grounded"}</span></span><span role="cell"><button type="button" class="text-button" data-ask-again="${escapeHtml(trace.question)}">Ask again →</button></span></div>${detail}`;
   }).join("");
 }
 
@@ -643,26 +652,61 @@ function renderLiveData() {
 
 // Re-run the golden questions against the local retriever and check each still
 // answers from the expected source (or still abstains, for unanswerable ones).
-function runEvaluation() {
+// Answers a golden question the way the chat would: through the server when it
+// is enabled and reachable, otherwise in the browser. No chat history is sent.
+async function answerForEvaluation(question) {
+  if (state.settings.serverRetrieval !== false && navigator.onLine !== false) {
+    try {
+      const remote = await requestServerAnswer(question, `eval-${Date.now().toString(36)}`, 28000, state.sources, []);
+      return { ...remote, via: "server" };
+    } catch {
+      // fall through to the browser
+    }
+  }
+  return { ...answerFor(question, state.sources), via: "browser" };
+}
+
+let evaluationRunning = false;
+async function runEvaluation() {
+  if (evaluationRunning) return;
   if (!state.goldenCases.length) {
-    showToast("No golden questions yet · use “Add to eval” in the review queue");
+    showToast("No golden questions yet · add one below or use “Add to eval” in the review queue");
     return;
   }
-  // Each case remembers its own last result so a failure can be traced to a question.
-  state.goldenCases.forEach((item) => {
-    const answer = answerFor(item.question, state.sources);
-    const sources = (answer.evidence || []).map((evidence) => evidence.sourceName);
-    // A question the sources cannot answer passes when the assistant still abstains.
-    item.lastPassed = item.expectAbstain
-      ? Boolean(answer.abstained)
-      : !answer.abstained && (!item.expectedSource || sources.includes(item.expectedSource));
-  });
-  const passed = state.goldenCases.filter((item) => item.lastPassed).length;
-  state.lastEvaluation = { at: new Date().toISOString(), total: state.goldenCases.length, passed };
-  saveState();
-  renderLiveData();
-  renderEvaluationSet();
-  showToast(`Evaluation finished · ${passed}/${state.goldenCases.length} passed`);
+  evaluationRunning = true;
+  const buttons = $$('[data-action="run-evaluation"]');
+  buttons.forEach((button) => { button.disabled = true; });
+  const cases = state.goldenCases.slice(0, 40);
+  // The server allows 20 questions a minute; pace longer runs so they are not cut off.
+  const minimumGapMs = cases.length > 15 ? 3300 : 0;
+  let viaServer = 0;
+  try {
+    for (const [index, item] of cases.entries()) {
+      buttons.forEach((button) => { button.textContent = `Running ${index + 1} of ${cases.length}…`; });
+      const started = Date.now();
+      const answer = await answerForEvaluation(item.question);
+      if (answer.via === "server") viaServer += 1;
+      const sources = (answer.evidence || []).map((evidence) => evidence.sourceName);
+      // A question the sources cannot answer passes when the assistant still abstains.
+      item.lastPassed = item.expectAbstain
+        ? Boolean(answer.abstained)
+        : !answer.abstained && (!item.expectedSource || sources.includes(item.expectedSource));
+      item.lastAnswer = String(answer.text || "").slice(0, 240);
+      item.lastVia = answer.via;
+      renderEvaluationSet();
+      const wait = minimumGapMs - (Date.now() - started);
+      if (wait > 0 && index < cases.length - 1) await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+    const passed = cases.filter((item) => item.lastPassed).length;
+    state.lastEvaluation = { at: new Date().toISOString(), total: cases.length, passed, via: viaServer === cases.length ? "server" : viaServer ? "mixed" : "browser" };
+    saveState();
+    renderLiveData();
+    renderEvaluationSet();
+    showToast(`Evaluation finished · ${passed}/${cases.length} passed · ${viaServer === cases.length ? "run on the server" : viaServer ? "partly run in this browser" : "run in this browser"}`);
+  } finally {
+    evaluationRunning = false;
+    buttons.forEach((button) => { button.disabled = false; button.textContent = "Run golden questions →"; });
+  }
 }
 
 function renderEvaluationSet() {
@@ -674,7 +718,8 @@ function renderEvaluationSet() {
   list.innerHTML = state.goldenCases.slice(0, 50).map((item, index) => {
     const expectation = item.expectAbstain ? "should abstain" : item.expectedSource ? `should answer from ${escapeHtml(item.expectedSource)}` : "should answer";
     const result = item.lastPassed === true ? `<span class="badge success">Passed</span>` : item.lastPassed === false ? `<span class="badge warning">Failed</span>` : `<span class="badge">Not run</span>`;
-    return `<div class="golden-row"><div><b>${escapeHtml(item.question)}</b><small>${expectation}</small></div>${result}<button type="button" class="source-delete" data-golden-remove="${index}" aria-label="Remove this golden question">×</button></div>`;
+    const last = item.lastAnswer ? `<small class="golden-answer">${item.lastVia === "server" ? "Server" : "Browser"} answered: ${escapeHtml(item.lastAnswer)}</small>` : "";
+    return `<div class="golden-row"><div><b>${escapeHtml(item.question)}</b><small>${expectation}</small>${last}</div>${result}<button type="button" class="source-delete" data-golden-remove="${index}" aria-label="Remove this golden question">×</button></div>`;
   }).join("");
   const hint = $("#eval-hint");
   if (hint) hint.hidden = count > 0;

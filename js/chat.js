@@ -232,7 +232,7 @@ function addSourceFilterControl() {
 
 function updateUploadLimits() {
   const hint = $("#dropzone p");
-  if (hint) hint.textContent = "Text files (TXT, MD, CSV, TSV, JSON, HTML, XML, YAML, LOG) and DOCX are read in this browser · PDF, images and audio are stored but not searchable yet · 25MB per file · first 200,000 characters searchable";
+  if (hint) hint.textContent = "PDF, DOCX and text files (TXT, MD, CSV, TSV, JSON, HTML, XML, YAML, LOG) are read in this browser · scanned PDFs, images and audio are stored but not searchable · 25MB per file · first 200,000 characters searchable";
 }
 
 async function updateStorageUsage(target) {
@@ -360,6 +360,8 @@ function openSettings() {
   // Say whether a model is actually available instead of implying one is.
   const modelStatus = $("#setting-model-status", backdrop);
   fetch("/api/health").then((response) => response.json()).then((health) => {
+    const usage = $("#storage-usage", backdrop);
+    if (usage && health?.version) usage.insertAdjacentHTML("afterend", `<div class="storage-usage">Build ${escapeHtml(String(health.version))}</div>`);
     modelStatus.textContent = health?.configured?.generation
       ? "A model rewrites the evidence into a direct answer. Off: answers quote the best-matching passage."
       : "No model is configured on this deployment, so answers quote the best-matching passage either way.";

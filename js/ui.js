@@ -127,6 +127,8 @@ function normalizeWorkspaceBackup(imported) {
     expectedSource: String(item?.expectedSource || "").slice(0, 160),
     expectAbstain: Boolean(item?.expectAbstain),
     lastPassed: typeof item?.lastPassed === "boolean" ? item.lastPassed : null,
+    lastAnswer: String(item?.lastAnswer || "").slice(0, 240),
+    lastVia: item?.lastVia === "server" ? "server" : item?.lastVia === "browser" ? "browser" : "",
     profile: ["recall", "balanced", "precision"].includes(item?.profile) ? item.profile : "balanced",
     createdAt: String(item?.createdAt || new Date().toISOString())
   })).filter((item) => item.question) : [];

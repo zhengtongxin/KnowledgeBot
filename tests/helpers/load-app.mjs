@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 
 // The frontend is split into classic scripts that share one global scope, loaded in this order.
-export const APP_SCRIPTS = ["state", "ui", "knowledge", "retrieval", "chat", "docx", "main"];
+export const APP_SCRIPTS = ["state", "ui", "knowledge", "retrieval", "chat", "docx", "pdf", "main"];
 
 export async function loadAppSource() {
   const parts = await Promise.all(

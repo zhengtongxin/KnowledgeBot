@@ -63,7 +63,31 @@ function setupInteractions() {
   $$(".docs-link").forEach((button) => button.addEventListener("click", () => setDocumentTab(button.dataset.doc)));
   $("#trace-search").addEventListener("input", renderTraceRows);
   $("#trace-status").addEventListener("change", renderTraceRows);
+  $("#golden-add").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const question = $("#golden-question").value.trim().slice(0, 240);
+    if (!question) return;
+    if (state.goldenCases.some((item) => item.question.toLowerCase() === question.toLowerCase())) {
+      showToast("That question is already in the golden set");
+      return;
+    }
+    state.goldenCases.unshift({ id: `golden-${Date.now().toString(36)}`, question, expectedSource: "", expectAbstain: $("#golden-expect").value === "abstain", lastPassed: null });
+    state.goldenCases = state.goldenCases.slice(0, 200);
+    $("#golden-question").value = "";
+    saveState();
+    renderEvaluationSet();
+    renderLiveData();
+  });
   $("#trace-rows").addEventListener("click", (event) => {
+    const toggle = event.target.closest("[data-trace-toggle]");
+    if (toggle) {
+      const detail = toggle.closest(".trace-row").nextElementSibling;
+      if (detail?.classList.contains("trace-detail")) {
+        detail.hidden = !detail.hidden;
+        toggle.setAttribute("aria-expanded", String(!detail.hidden));
+      }
+      return;
+    }
     const again = event.target.closest("[data-ask-again]");
     if (!again) return;
     navigate("chat");
@@ -360,7 +384,10 @@ async function addUploadedFiles(files) {
     let content = "";
     try {
       if (type === "DOCX") content = await extractDocxText(file);
-      else if (type === "TXT") content = /\.html?$/i.test(file.name) || file.type === "text/html" ? htmlToText(await file.text()) : await file.text();
+      else if (type === "PDF") {
+        showToast(`Reading ${file.name}…`);
+        content = (await extractPdfText(file)).text;
+      } else if (type === "TXT") content = /\.html?$/i.test(file.name) || file.type === "text/html" ? htmlToText(await file.text()) : await file.text();
     } catch (error) {
       problems.push(`${file.name} was not added: ${error.message}`);
       continue;

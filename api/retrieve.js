@@ -827,6 +827,7 @@ async function handler(request, response) {
   // Answer the current question on its own first. Earlier turns are added only
   // when that fails, which is what a real follow-up ("when did they start?")
   // looks like; otherwise they would steer an unrelated new question.
+  const retrievalStartedAt = Date.now();
   let result = retrieveEvidence(question, retrievalSources, retrievalOptions);
   let usedHistory = false;
   if (result.abstained && priorQuestions.length && looksLikeFollowUp(question)) {
@@ -838,6 +839,9 @@ async function handler(request, response) {
   }
   result.trace.vector.configured = embeddingConfigured;
   if (embeddingError) result.trace.vector.error = embeddingError;
+  // Where the time went: embedding and source prep, ranking, then the model.
+  const timings = { prepareMs: retrievalStartedAt - startedAt, rankMs: Date.now() - retrievalStartedAt, generateMs: 0 };
+  const generationStartedAt = Date.now();
   const contextEvidence = result.contextEvidence || [];
   delete result.contextEvidence;
   if (body.policy?.useGptOss !== false && contextEvidence.length) {
@@ -862,6 +866,8 @@ async function handler(request, response) {
   } else if (body.policy?.useGptOss !== false) {
     result.trace.generation = { mode: "skipped", reason: "No candidate evidence" };
   }
+  if (result.trace.generation && result.trace.generation.mode !== "skipped") timings.generateMs = Date.now() - generationStartedAt;
+  result.trace.timings = timings;
   result.trace.policy = { mode: policyMode, piiRedaction, redactions };
   result.trace.context = {
     messages: sanitizedMessages.length,

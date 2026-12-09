@@ -392,7 +392,10 @@ function updateTrace(answer) {
   const timelineDetails = $$(".timeline-item small");
   const generationMode = answer.trace?.generation?.mode || "retrieval only";
   const generationLabel = { "deterministic-fallback": "no model (quoted from evidence)", "retrieval only": "no model (quoted from evidence)", skipped: "not run (nothing to answer from)" }[generationMode] || generationMode;
-  if (timelineDetails[0]) timelineDetails[0].textContent = `Retrieval: ${answer.retrievalMode || "local"} · Generation: ${generationLabel}`;
+  const timings = answer.trace?.timings;
+  const ms = (value) => (value >= 1000 ? `${(value / 1000).toFixed(1)}s` : `${Math.round(value)}ms`);
+  const timingLabel = timings ? ` · prepare ${ms(timings.prepareMs)}, rank ${ms(timings.rankMs)}${timings.generateMs ? `, model ${ms(timings.generateMs)}` : ""}` : "";
+  if (timelineDetails[0]) timelineDetails[0].textContent = `Retrieval: ${answer.retrievalMode || "local"} · Generation: ${generationLabel}${timingLabel}`;
   $(".trace-card")?.classList.toggle("abstained", Boolean(answer.abstained));
   const traceHeading = $(".trace-heading");
   let traceId = $(".trace-id", traceHeading);

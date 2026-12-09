@@ -204,6 +204,22 @@ def run_mode(browser, mode, files):
     else:
         check(bool(result["answer"]), "Chinese question handled with a model configured")
     check(not errors, f"no console errors after paste and Chinese question {errors[:3]}")
+
+    # A real PDF (printed by the browser itself): pdf.js must load and run under the CSP.
+    maker = context.new_page()
+    maker.set_content("<h1>Travel Policy</h1><h2>Hotels</h2><p>The nightly hotel cap is 220 SGD in Singapore and 180 USD elsewhere.</p>")
+    pdf_path = str(Path(files[0]).parent / "travel-policy.pdf")
+    maker.pdf(path=pdf_path)
+    maker.close()
+    page.evaluate("navigate('knowledge')")
+    page.set_input_files("#file-input", pdf_path)
+    for _ in range(60):  # polling: wait_for_function would need eval, which the page's CSP forbids
+        if page.evaluate("state.sources.some((source) => source.name === 'travel-policy.pdf')"):
+            break
+        page.wait_for_timeout(500)
+    pdf_source = page.evaluate("state.sources.find((source) => source.name === 'travel-policy.pdf')")
+    check(pdf_source["status"] == "Indexed" and "220 SGD" in pdf_source["content"], f"PDF text extracted in the browser: {pdf_source['detail']!r}")
+    check(not errors, f"no console errors or CSP violations while reading a PDF {errors[:3]}")
     context.close()
 
 
