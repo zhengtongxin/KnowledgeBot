@@ -50,11 +50,11 @@ const CONCEPT_VARIANTS = { ...GENERIC_CONCEPT_VARIANTS, ...PROFILE_CONCEPT_VARIA
 const HEADING_MATCH_WEIGHT = 0.6;
 // Words that refer to a document or a part of it rather than to a topic. With these and the
 // source's own name set aside, what is left of "Summarize the security rules" is "security".
-const DOCUMENT_WORDS = new Set(["summarize", "summarise", "summary", "overview", "rule", "policy", "polici", "guideline", "section", "part", "detail", "information", "info", "say", "tell", "about", "document", "handbook", "manual", "describe", "explain", "cover", "list"]);
+const DOCUMENT_WORD_LIST = ["summarize", "summarise", "summary", "overview", "rule", "policy", "guideline", "section", "part", "detail", "information", "info", "say", "tell", "about", "document", "handbook", "manual", "describe", "explain", "cover", "list"];
 // Words that ask "what about X" without naming a property of X.
-const GENERIC_QUESTION_TERMS = new Set(["use", "mean", "know", "say", "describe", "explain"]);
+const GENERIC_QUESTION_WORD_LIST = ["use", "mean", "know", "say", "describe", "explain", "allow", "permit"];
 const CONCEPT_LOOKUP = Object.entries(CONCEPT_VARIANTS).reduce((lookup, [canonical, variants]) => {
-  if (!lookup[canonical]) lookup[canonical] = canonical;
+  if (!lookup[stemToken(canonical)]) lookup[stemToken(canonical)] = canonical;
   variants.forEach((variant) => {
     const key = stemToken(variant);
     if (!lookup[key]) lookup[key] = canonical;
@@ -64,6 +64,12 @@ const CONCEPT_LOOKUP = Object.entries(CONCEPT_VARIANTS).reduce((lookup, [canonic
 
 function canonicalConcept(term) {
   return CONCEPT_LOOKUP[term] || term;
+}
+
+// The stemmed form to look for in text: the concept's canonical word when the term
+// belongs to a concept, otherwise the term itself (which is already a stem).
+function conceptStem(term) {
+  return CONCEPT_LOOKUP[term] ? stemToken(CONCEPT_LOOKUP[term]) : term;
 }
 
 // Words in any script. Chinese, Japanese and Korean have no spaces between
@@ -102,15 +108,33 @@ function termsFor(question) {
   )];
 }
 
-function stemToken(token) {
-  if (token.endsWith("ingly")) return token.slice(0, -5);
-  if (token.endsWith("ing") && token.length > 5) return token.slice(0, -3);
-  if (token.endsWith("edly")) return token.slice(0, -4);
-  if (token.endsWith("ed") && token.length > 4) return token.slice(0, -2);
-  if (token.endsWith("ly") && token.length > 4) return token.slice(0, -2);
-  if (token.endsWith("s") && token.length > 3) return token.slice(0, -1);
-  return token;
+// Second stage of stemming: fold the endings that made "submit"/"submitted",
+// "approve"/"approval" and "encrypt"/"encryption" miss each other. Applied to
+// both questions and sources, so it only has to be consistent, not linguistic.
+function wordRoot(stem) {
+  let root = stem;
+  if (root.length > 7 && root.endsWith("ment")) root = root.slice(0, -4);
+  if (root.length > 6 && root.endsWith("ion")) root = root.slice(0, -3);
+  if (root.length > 6 && /[vs]al$/.test(root)) root = root.slice(0, -2);
+  if (root.length > 4 && root.endsWith("ie")) root = `${root.slice(0, -2)}y`;
+  if (root.length > 4 && root.endsWith("e")) root = root.slice(0, -1);
+  if (root.length > 4 && /([b-df-hj-np-tv-z])\1$/.test(root)) root = root.slice(0, -1);
+  return root;
 }
+
+function stemToken(token) {
+  if (token.endsWith("ingly")) return wordRoot(token.slice(0, -5));
+  if (token.endsWith("ing") && token.length > 5) return wordRoot(token.slice(0, -3));
+  if (token.endsWith("edly")) return wordRoot(token.slice(0, -4));
+  if (token.endsWith("ed") && token.length > 4) return wordRoot(token.slice(0, -2));
+  if (token.endsWith("ly") && token.length > 4) return wordRoot(token.slice(0, -2));
+  if (token.endsWith("s") && !token.endsWith("ss") && token.length > 3) return wordRoot(token.slice(0, -1));
+  return wordRoot(token);
+}
+
+// Compared with stemmed query terms, so stemmed the same way.
+const DOCUMENT_WORDS = new Set(DOCUMENT_WORD_LIST.map(stemToken));
+const GENERIC_QUESTION_TERMS = new Set(GENERIC_QUESTION_WORD_LIST.map(stemToken));
 
 function tokensFor(text) {
   return wordTokens(text).map(stemToken);
@@ -126,7 +150,7 @@ function documentFrequencies(sources, terms) {
     const tokens = new Set(tokensFor(String(source?.content || "")));
     terms.forEach((term) => {
       const canonical = canonicalConcept(term);
-      const variants = [canonical, ...(CONCEPT_VARIANTS[canonical] || []).map(stemToken)];
+      const variants = [conceptStem(term), ...(CONCEPT_VARIANTS[canonical] || []).map(stemToken)];
       if (variants.some((variant) => tokens.has(variant))) frequencies.set(term, frequencies.get(term) + 1);
     });
   });
@@ -135,7 +159,7 @@ function documentFrequencies(sources, terms) {
 
 function conceptOccurrences(tokens, term) {
   const canonical = canonicalConcept(term);
-  const primary = countOccurrences(tokens, canonical);
+  const primary = countOccurrences(tokens, conceptStem(term));
   const expanded = (CONCEPT_VARIANTS[canonical] || []).map(stemToken)
     .reduce((count, variant) => count + countOccurrences(tokens, variant), 0);
   return primary + expanded * 0.72;
@@ -510,6 +534,7 @@ function retrieveEvidence(question, sources, options = {}) {
       const sectionMatch = headingTokens.length > 0 && topicTerms.length > 0 && topicTerms.every((term) => conceptOccurrences(headingTokens, term));
       let rawScore = 0;
       let matchedTermCount = 0;
+      let literalMatches = 0;
       for (const term of terms) {
         // A lone CJK character left over from a question ("天") is matched in the text itself.
         let occurrences = conceptOccurrences(tokens, term) || (term.length === 1 && CJK_CHAR.test(term) && sentence.includes(term) ? 1 : 0);
@@ -521,10 +546,11 @@ function retrieveEvidence(question, sources, options = {}) {
         }
         if (!occurrences) continue;
         matchedTermCount += 1;
+        if (tokenSet.has(term)) literalMatches += 1;
         const documentFrequency = frequencies.get(term) || 1;
         const inverseDocumentFrequency = Math.log((documentCount + 1) / (documentFrequency + 1)) + 1;
         rawScore += weight * Math.min(occurrences, 3) * inverseDocumentFrequency * (term.length > 6 ? 1.15 : 1);
-        if (canonicalConcept(term) !== term) rawScore += weight * 1.2 * inverseDocumentFrequency;
+        if (conceptStem(term) !== term) rawScore += weight * 1.2 * inverseDocumentFrequency;
       }
       rawScore += phraseBonus(normalizedQuestion, sentence);
       if (sourceName.toLowerCase().includes(normalizedQuestion)) rawScore += 1;
@@ -536,12 +562,17 @@ function retrieveEvidence(question, sources, options = {}) {
       if (sectionMatch) rawScore = Math.max(rawScore, threshold * 1.6);
       rawScore *= provenanceWeight;
       const score = rawScore / Math.pow(Math.max(tokens.length, 8), 0.35);
-      if (rawScore > 0) candidates.push({ sentence, sourceName, score, rawScore, entityOnly, sectionKey: sectionMatch ? `${sourceName}\n${heading}` : "", provenanceWeight, queryCoverage, vectorScore, position, sourceSentences });
+      if (rawScore > 0) candidates.push({ sentence, sourceName, score, rawScore, entityOnly, literalMatches, matchedTermCount, sectionKey: sectionMatch ? `${sourceName}\n${heading}` : "", provenanceWeight, queryCoverage, vectorScore, position, sourceSentences });
     }
   }
 
   candidates.sort((left, right) => right.score - left.score);
-  const thresholdEvidence = candidates.slice(0, topK).filter((item) => !item.entityOnly && (
+  // A sentence that shares no actual word with the question and only a synonym for part of it
+  // ("stock price" vs "the plan costs 49 USD") is not an answer on its own; the model may still read it.
+  // "What does WFH allow?" is still answered by a remote-work sentence: what it leaves unmatched ("allow") names no topic.
+  const topicTerms = terms.filter((term) => !GENERIC_QUESTION_TERMS.has(term));
+  const synonymOnly = (item) => !item.literalMatches && item.matchedTermCount < topicTerms.length && item.queryCoverage < 0.75 && !item.sectionKey && item.vectorScore < 0.72;
+  const thresholdEvidence = candidates.slice(0, topK).filter((item) => !item.entityOnly && !synonymOnly(item) && (
     item.rawScore >= threshold || (item.queryCoverage >= 0.5 && item.rawScore >= threshold * 0.75)
   ));
   const vectorFallback = candidates.filter((item) => item.vectorScore >= 0.72).slice(0, 3);

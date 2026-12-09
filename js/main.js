@@ -61,6 +61,12 @@ function setupInteractions() {
     button.classList.add("selected");
   }));
   $$(".docs-link").forEach((button) => button.addEventListener("click", () => setDocumentTab(button.dataset.doc)));
+  $("#recent-questions").addEventListener("click", (event) => {
+    const again = event.target.closest("[data-ask-again]");
+    if (!again) return;
+    navigate("chat");
+    if ($("#chat-form").dataset.busy !== "true") handleQuestion(again.dataset.askAgain);
+  });
   $("#trace-search").addEventListener("input", renderTraceRows);
   $("#trace-status").addEventListener("change", renderTraceRows);
   $("#golden-add").addEventListener("submit", (event) => {

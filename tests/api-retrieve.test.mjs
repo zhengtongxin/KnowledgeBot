@@ -45,7 +45,7 @@ const ranked = retrieveEvidence("remote work policy", [
   { name: "remote-policy.txt", content: "The remote work policy allows Friday work." }
 ], { profile: "balanced", topK: 24 });
 assert.equal(ranked.evidenceSource, "remote-policy.txt");
-assert.ok(ranked.trace.queryTerms.includes("remote"));
+assert.ok(ranked.trace.queryTerms.includes("remot"));
 
 const concept = retrieveEvidence("What does WFH allow?", [{
   name: "remote-policy.txt",

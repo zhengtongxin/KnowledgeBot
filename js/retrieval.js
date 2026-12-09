@@ -27,6 +27,20 @@ function localWordTokens(text, forQuery = false) {
 
 const localIsQueryTerm = (term) => localCjkChar.test(term) || (term.length > 2 && !localStopWords.has(term));
 
+// Mirrors wordRoot() in api/retrieve.js. Second stage of stemming: fold the endings that made "submit"/"submitted",
+// "approve"/"approval" and "encrypt"/"encryption" miss each other. Applied to
+// both questions and sources, so it only has to be consistent, not linguistic.
+function localWordRoot(stem) {
+  let root = stem;
+  if (root.length > 7 && root.endsWith("ment")) root = root.slice(0, -4);
+  if (root.length > 6 && root.endsWith("ion")) root = root.slice(0, -3);
+  if (root.length > 6 && /[vs]al$/.test(root)) root = root.slice(0, -2);
+  if (root.length > 4 && root.endsWith("ie")) root = `${root.slice(0, -2)}y`;
+  if (root.length > 4 && root.endsWith("e")) root = root.slice(0, -1);
+  if (root.length > 4 && /([b-df-hj-np-tv-z])\1$/.test(root)) root = root.slice(0, -1);
+  return root;
+}
+
 function localStem(term) {
   const irregular = {
     unified: "unify",
@@ -43,11 +57,11 @@ function localStem(term) {
     managed: "manage",
     analyzed: "analyze"
   };
-  if (irregular[term]) return irregular[term];
-  if (term.endsWith("ing") && term.length > 5) return term.slice(0, -3);
-  if (term.endsWith("ed") && term.length > 4) return term.slice(0, -2);
-  if (term.endsWith("ly") && term.length > 4) return term.slice(0, -2);
-  return term.endsWith("s") ? term.slice(0, -1) : term;
+  if (irregular[term]) return localWordRoot(irregular[term]);
+  if (term.endsWith("ing") && term.length > 5) return localWordRoot(term.slice(0, -3));
+  if (term.endsWith("ed") && term.length > 4) return localWordRoot(term.slice(0, -2));
+  if (term.endsWith("ly") && term.length > 4) return localWordRoot(term.slice(0, -2));
+  return localWordRoot(term.endsWith("s") && !term.endsWith("ss") ? term.slice(0, -1) : term);
 }
 
 const localConceptVariants = {
@@ -66,6 +80,9 @@ const localConceptVariants = {
   technology: ["technologies", "tool", "platform", "stack"],
   company: ["employer", "organization", "worked", "work"]
 };
+// The table above is written with plain words; terms arrive stemmed, so index it by stem.
+const localConceptsByStem = Object.fromEntries(Object.entries(localConceptVariants).map(([word, variants]) => [localStem(word), variants]));
+
 const localStopWords = new Set(["what", "which", "who", "how", "why", "when", "where", "is", "are", "was", "were", "did", "does", "do", "done", "tell", "about", "give", "please", "would", "could", "can", "me", "my", "the", "a", "an", "of", "at", "to", "for", "and", "or", "good", "bad", "many"]);
 
 // Entities are learned from the sources (words almost always capitalized
@@ -168,8 +185,8 @@ function localSentences(content) {
 }
 
 // Overview questions ("who is Alex") may be answered from any sentence about the subject.
-const localGenericQuestionTerms = new Set(["use", "mean", "know", "say", "describe", "explain"]);
-const localDocumentWords = new Set(["summarize", "summarise", "summary", "overview", "rule", "policy", "polici", "guideline", "section", "part", "detail", "information", "info", "say", "tell", "about", "document", "handbook", "manual", "describe", "explain", "cover", "list"]);
+const localGenericQuestionTerms = new Set(["use", "mean", "know", "say", "describe", "explain", "allow", "permit"].map(localStem));
+const localDocumentWords = new Set(["summarize", "summarise", "summary", "overview", "rule", "policy", "guideline", "section", "part", "detail", "information", "info", "say", "tell", "about", "document", "handbook", "manual", "describe", "explain", "cover", "list"].map(localStem));
 const localSynthesisIntent = /\b(who is|tell me about|background|experience|career|current|now|today|job|working|role|position|what did .* (build|do|achieve)|what .* (build|achieve)|what roles|what technologies|how did)\b/i;
 
 function findTextEvidenceList(question, sources = state.sources) {
@@ -192,11 +209,11 @@ function findTextEvidenceList(question, sources = state.sources) {
       const normalized = sentence.toLowerCase();
       // A term found only in the section heading counts at a discount (mirrors the server).
       const headingTokens = new Set(localWordTokens(sourceSentences.headings[position] || "").map(localStem));
-      const matchesHeading = (term) => headingTokens.size > 0 && [term, ...(localConceptVariants[term] || []).map(localStem)].some((variant) => headingTokens.has(variant));
+      const matchesHeading = (term) => headingTokens.size > 0 && [term, ...(localConceptsByStem[term] || []).map(localStem)].some((variant) => headingTokens.has(variant));
       const normalizedStems = localWordTokens(normalized).map(localStem);
       const normalizedTokens = new Set(normalizedStems);
       // A lone CJK character left over from a question ("天") is matched in the text itself.
-      const matchesTerm = (term) => [term, ...(localConceptVariants[term] || []).map(localStem)].some((variant) => normalizedTokens.has(variant))
+      const matchesTerm = (term) => [term, ...(localConceptsByStem[term] || []).map(localStem)].some((variant) => normalizedTokens.has(variant))
         || (term.length === 1 && localCjkChar.test(term) && normalized.includes(term));
       const sectionMatch = headingTokens.size > 0 && topicTerms.length > 0 && topicTerms.every(matchesHeading);
       if (sectionMatch) {

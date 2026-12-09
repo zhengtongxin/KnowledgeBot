@@ -10,6 +10,9 @@ Live site: https://knowledgebot-studio.vercel.app
 - File upload (PDF, DOCX and text formats, all read in the browser), pasted-text sources and a loadable sample handbook; no external connectors
 - A question about a section ("What does the handbook say about leave?") is answered from that section
 - Golden questions run through the same path as the chat and can be written by hand; traces expand to show the answer and its passages
+- Word forms match by stem ("approves" finds "approved", "submit" finds "submitted"); a synonym for only part of a question is not treated as an answer
+- Recent questions can be asked again from the chat page; sources can be sorted by name, size or date
+- Trace export includes the answer, who wrote it and the trace id; review items show the answer being reviewed
 - First-run guide, `/` to jump to the question box, Enter to send and Shift+Enter for a new line
 - Questions and sources in any script; Chinese, Japanese and Korean text is indexed as character pairs and answered in Chinese
 - Chat answers show their sources, with ask-again, flag-for-review and Markdown export

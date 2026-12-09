@@ -42,3 +42,13 @@ for (const question of ["What is the dress code?", "What's the wifi password?", 
 const direct = retrieveEvidence("Where are passwords stored?", sources, { profile: "balanced", topK: 24 });
 assert.match(direct.answer, /1Password/);
 console.log("section questions ok");
+
+// Word forms are matched by stem, and a synonym for half a question is not an answer.
+{
+  const handbook = [{ name: "handbook.md", content: "## Expenses\nExpenses under 200 SGD are approved automatically. Claims must be submitted within 30 days of purchase.\n\n## Pricing\nThe Pro plan costs 49 USD per user per month." }];
+  const ask = (question) => retrieveEvidence(question, handbook, { profile: "balanced", topK: 24 });
+  assert.match(ask("Who approves large expenses?").answer, /approved automatically/);
+  assert.match(ask("When must I submit a claim?").answer, /within 30 days/);
+  assert.match(ask("What is the price of the Pro plan?").answer, /49 USD/);
+  assert.equal(ask("What is the stock price?").abstained, true, "a synonym for one of two topic words is not evidence");
+}

@@ -1028,3 +1028,16 @@ button:disabled { cursor: progress; opacity: .7; }
 .shortcut-list dd { color: var(--muted); font-size: 13px; text-align: right; }
 kbd { display: inline-block; padding: 3px 8px; border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 6px; color: var(--text); background: rgba(4, 14, 25, .5); font: 600 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
 #chat-form[data-busy="true"] .send-button { background: var(--orange); }
+
+/* Overview recent questions, source tools, review answers */
+.recent-panel { margin-top: 18px; }
+.recent-row { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 0; border: 0; border-top: 1px solid var(--line); background: none; color: var(--text); text-align: left; cursor: pointer; }
+.recent-row:first-child { border-top: 0; }
+.recent-row > span:first-child { min-width: 0; }
+.recent-row b { display: block; font-size: 13px; overflow-wrap: anywhere; }
+.recent-row small { display: block; margin-top: 3px; color: var(--dim); font-size: 11.5px; overflow-wrap: anywhere; }
+.recent-row:hover b { color: var(--lime); }
+.source-tools { display: flex; gap: 8px; align-items: center; }
+.source-sort { padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 9px; color: var(--text); background: rgba(4, 14, 25, .45); font-size: 12.5px; }
+.review-row small.review-answer { margin-top: 6px; color: var(--muted); line-height: 1.5; }
+@media (max-width: 780px) { .source-tools { width: 100%; } .source-tools .source-filter { flex: 1; min-width: 0; } }

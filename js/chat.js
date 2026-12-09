@@ -227,6 +227,20 @@ function addSourceFilterControl() {
   const header = $(".source-panel .panel-header");
   if (!header) return;
   const input = document.createElement("input");
+  const sort = document.createElement("select");
+  sort.className = "source-sort";
+  sort.setAttribute("aria-label", "Sort sources");
+  [["newest", "Newest first"], ["name", "Name"], ["largest", "Largest first"]].forEach(([value, label]) => {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    sort.appendChild(option);
+  });
+  sort.addEventListener("change", () => {
+    state.sourceSort = sort.value;
+    renderSources();
+    input.dispatchEvent(new Event("input"));
+  });
   input.className = "source-filter";
   input.type = "search";
   input.placeholder = "Filter sources";
@@ -241,7 +255,10 @@ function addSourceFilterControl() {
     $("#source-filter-empty")?.remove();
     if (rows.length && rows.every((row) => row.hidden)) $("#source-list").insertAdjacentHTML("beforeend", `<div class="empty-state" id="source-filter-empty">No source matches “${escapeHtml(input.value)}”.</div>`);
   });
-  header.appendChild(input);
+  const tools = document.createElement("div");
+  tools.className = "source-tools";
+  tools.append(sort, input);
+  header.appendChild(tools);
   const initialFilter = new URL(window.location.href).searchParams.get("source") || "";
   input.value = initialFilter;
   if (initialFilter) {
@@ -516,8 +533,8 @@ function exportReport() {
 
 function exportTraces() {
   const rows = [
-    ["Time", "Question", "Profile", "Confidence", "Latency (ms)", "Status", "Retrieval", "Sources"],
-    ...state.traceLog.map((trace) => [trace.at, trace.question, trace.profile, trace.confidence, trace.latencyMs ?? "", trace.abstained ? "Abstained" : "Grounded", trace.mode, (trace.sources || []).join("; ")])
+    ["Time", "Question", "Answer", "Profile", "Match strength", "Latency (ms)", "Status", "Retrieval", "Written by", "Sources", "Trace id"],
+    ...state.traceLog.map((trace) => [trace.at, trace.question, trace.answer || "", trace.profile, trace.abstained ? "" : trace.confidence, trace.latencyMs ?? "", trace.abstained ? "Abstained" : "Grounded", trace.mode, trace.generation || "", (trace.sources || []).join("; "), trace.id])
   ];
   // A leading =, +, - or @ would run as a formula when the CSV is opened in a spreadsheet.
   const cell = (value) => {

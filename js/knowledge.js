@@ -77,7 +77,12 @@ function renderSources() {
   const list = $("#source-list");
   list.innerHTML = "";
   if (!state.sources.length) return;
-  state.sources.slice().reverse().forEach((source) => {
+  // Display order only; the stored order (oldest first) is untouched.
+  const order = state.sourceSort || "newest";
+  const sorted = state.sources.slice();
+  if (order === "name") sorted.sort((left, right) => right.name.localeCompare(left.name, undefined, { numeric: true, sensitivity: "base" }));
+  if (order === "largest") sorted.sort((left, right) => String(left.content || "").length - String(right.content || "").length);
+  (order === "newest" ? sorted.reverse() : sorted).forEach((source) => {
     const row = document.createElement("div");
     row.className = "source-row";
     row.innerHTML = `<div class="source-icon ${escapeHtml(source.type.toLowerCase())}">${escapeHtml(source.type)}</div><div><button type="button" class="source-name" data-view-source-id="${escapeHtml(source.id)}" title="View extracted text">${escapeHtml(source.name)}</button><small>${escapeHtml(source.detail)}</small></div><span class="badge ${source.status === "Indexed" ? "success" : "warning"}">${escapeHtml(source.status)}</span><button class="source-delete" data-source-id="${escapeHtml(source.id)}" aria-label="Delete ${escapeHtml(source.name)}">×</button>`;
@@ -474,7 +479,10 @@ function renderReviewQueue() {
   pending.forEach((review) => {
     const row = document.createElement("div");
     row.className = "review-row";
-    row.innerHTML = `<div><b>${escapeHtml(review.question)}</b><small>${escapeHtml(review.profile)} · ${escapeHtml(review.confidence)} · ${dateFormat.format(new Date(review.createdAt))}</small></div><div class="review-actions"><button class="primary-button compact" data-review-action="approve" data-review-id="${escapeHtml(review.id)}">Looks right</button><button class="secondary-button compact" data-review-action="golden" data-review-id="${escapeHtml(review.id)}">Add to eval</button><button class="secondary-button compact" data-review-action="dismiss" data-review-id="${escapeHtml(review.id)}">Dismiss</button></div>`;
+    // Show what was actually answered, so the review does not need a trip to the trace table.
+    const trace = state.traceLog.find((item) => item.id === review.id);
+    const answered = trace?.answer ? `<small class="review-answer">${escapeHtml(review.abstained ? "Abstained: " : "Answered: ")}${escapeHtml(trace.answer.slice(0, 260))}${trace.answer.length > 260 ? "…" : ""}</small>` : "";
+    row.innerHTML = `<div><b>${escapeHtml(review.question)}</b><small>${escapeHtml(review.profile)} · ${review.abstained ? "abstained" : `match ${escapeHtml(review.confidence)}`} · ${dateFormat.format(new Date(review.createdAt))}</small>${answered}</div><div class="review-actions"><button class="primary-button compact" data-review-action="approve" data-review-id="${escapeHtml(review.id)}">Looks right</button><button class="secondary-button compact" data-review-action="golden" data-review-id="${escapeHtml(review.id)}">Add to eval</button><button class="secondary-button compact" data-review-action="dismiss" data-review-id="${escapeHtml(review.id)}">Dismiss</button></div>`;
     list.appendChild(row);
   });
 }
@@ -687,6 +695,16 @@ function renderLiveData() {
   setText("#eval-expect-abstain", String(state.goldenCases.filter((item) => item.expectAbstain).length));
   renderProfileMetrics();
   renderHeroCard();
+  renderRecentQuestions();
+}
+
+// The last few questions on Overview, so the page opens on what the assistant has been asked.
+function renderRecentQuestions() {
+  const list = $("#recent-questions");
+  if (!list) return;
+  const panel = list.closest(".panel");
+  if (panel) panel.hidden = !state.traceLog.length;
+  list.innerHTML = state.traceLog.slice(0, 5).map((trace) => `<button type="button" class="recent-row" data-ask-again="${escapeHtml(trace.question)}"><span><b>${escapeHtml(trace.question)}</b><small>${escapeHtml((trace.sources || []).join(", ") || "no source used")} · ${formatLatency(trace.latencyMs)}</small></span><span class="badge ${trace.abstained ? "warning" : "success"}">${trace.abstained ? "Abstained" : "Grounded"}</span></button>`).join("");
 }
 
 // Re-run the golden questions against the local retriever and check each still
