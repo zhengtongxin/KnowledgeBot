@@ -477,7 +477,7 @@ select:focus-visible {
 .review-actions { display: flex; gap: 7px; flex: 0 0 auto; }
 .empty-state { padding: 25px 12px; color: var(--dim); text-align: center; font-size: 12.5px; }
 .trace-table { overflow: auto; padding: 0 21px; }
-.trace-table-head, .trace-row { min-width: 760px; display: grid; grid-template-columns: 2.2fr 1fr .8fr .7fr .9fr .7fr; gap: 12px; align-items: center; }
+.trace-table-head, .trace-row { min-width: 760px; display: grid; grid-template-columns: minmax(0, 2.4fr) minmax(88px, .8fr) minmax(64px, .6fr) minmax(64px, .6fr) minmax(104px, .8fr) max-content; gap: 12px; align-items: center; }
 .trace-table-head { padding: 16px 0 12px; color: var(--dim); font-size: 11.5px; text-transform: uppercase; letter-spacing: .08em; }
 .trace-row { padding: 15px 0; border-top: 1px solid var(--line); font-size: 12.5px; }
 .trace-row b, .trace-row small { display: block; }
@@ -996,3 +996,7 @@ textarea:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
   .trace-tools .text-button { margin-left: 0; }
   .modal-backdrop, .search-backdrop, .confirm-backdrop { z-index: 60; }
 }
+
+.trace-row .text-button { white-space: nowrap; }
+.evidence-item { align-items: flex-start; }
+.evidence-item small { line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }

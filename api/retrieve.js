@@ -47,6 +47,10 @@ const PROFILE_CONCEPT_VARIANTS = {
   achieve: ["achieved", "outcome", "result", "impact"]
 };
 const CONCEPT_VARIANTS = { ...GENERIC_CONCEPT_VARIANTS, ...PROFILE_CONCEPT_VARIANTS };
+const HEADING_MATCH_WEIGHT = 0.6;
+// Words that refer to a document or a part of it rather than to a topic. With these and the
+// source's own name set aside, what is left of "Summarize the security rules" is "security".
+const DOCUMENT_WORDS = new Set(["summarize", "summarise", "summary", "overview", "rule", "policy", "polici", "guideline", "section", "part", "detail", "information", "info", "say", "tell", "about", "document", "handbook", "manual", "describe", "explain", "cover", "list"]);
 // Words that ask "what about X" without naming a property of X.
 const GENERIC_QUESTION_TERMS = new Set(["use", "mean", "know", "say", "describe", "explain"]);
 const CONCEPT_LOOKUP = Object.entries(CONCEPT_VARIANTS).reduce((lookup, [canonical, variants]) => {
@@ -349,8 +353,14 @@ function csvAsTable(content) {
   return lines.map((line) => line.split(",").map((cell) => cell.trim().replace(/^"(.*)"$/, "$1")).join("\t")).join("\n");
 }
 
+// Returns the sentences of a source. The array also carries `headings`, a
+// parallel list with the section heading each sentence sits under ("" if none):
+// "Passwords are stored in 1Password." under "Security" is about security even
+// though the sentence never says so.
 function sentencesFor(content) {
   const sentences = [];
+  sentences.headings = [];
+  let currentHeading = "";
   let inInstructionSection = false;
   for (const rawLine of labelTableRows(csvAsTable(content)).split(/\n+/)) {
     const line = rawLine.trim();
@@ -358,14 +368,18 @@ function sentencesFor(content) {
     const isBullet = /^\s*[-•]/.test(rawLine);
     if (!isBullet && isHeading(line)) {
       // Sections that instruct the assistant are configuration, not knowledge.
-      inInstructionSection = INSTRUCTION_HEADING.test(line.replace(/^#+\s*/, "").replace(/[*_`#]+/g, "").trim());
+      currentHeading = line.replace(/^#+\s*/, "").replace(/[*_`#]+/g, "").trim();
+      inInstructionSection = INSTRUCTION_HEADING.test(currentHeading);
       continue;
     }
     if (inInstructionSection) continue;
     line.replace(/^[-•]\s*/, "").split(/(?<=[.!?])\s+|(?<=[。！？])/)
       .map((sentence) => sentence.trim())
       .filter(Boolean)
-      .forEach((sentence) => sentences.push(sentence));
+      .forEach((sentence) => {
+        sentences.push(sentence);
+        sentences.headings.push(currentHeading);
+      });
   }
   return sentences;
 }
@@ -478,6 +492,7 @@ function retrieveEvidence(question, sources, options = {}) {
     const sourceName = String(source.name || "Untitled source").slice(0, 160);
     const provenanceWeight = sourceWeight(source);
     const sourceSentences = sentencesFor(source.content);
+    const sourceNameTokens = new Set(tokensFor(sourceName));
     for (const [position, sentence] of sourceSentences.entries()) {
       const signature = `${sourceName.toLowerCase()}:${sentence.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()}`;
       if (seenSentences.has(signature)) {
@@ -487,28 +502,41 @@ function retrieveEvidence(question, sources, options = {}) {
       seenSentences.add(signature);
       const tokens = tokensFor(sentence);
       const tokenSet = new Set(tokens);
+      const heading = sourceSentences.headings[position] || "";
+      const headingTokens = heading ? tokensFor(heading) : [];
+      // A question whose topic is exactly a section heading ("What does the handbook say about
+      // leave?" under "Leave") is answered by that section, whatever words its sentences use.
+      const topicTerms = terms.filter((term) => !DOCUMENT_WORDS.has(term) && !sourceNameTokens.has(term));
+      const sectionMatch = headingTokens.length > 0 && topicTerms.length > 0 && topicTerms.every((term) => conceptOccurrences(headingTokens, term));
       let rawScore = 0;
       let matchedTermCount = 0;
       for (const term of terms) {
         // A lone CJK character left over from a question ("天") is matched in the text itself.
-        const occurrences = conceptOccurrences(tokens, term) || (term.length === 1 && CJK_CHAR.test(term) && sentence.includes(term) ? 1 : 0);
+        let occurrences = conceptOccurrences(tokens, term) || (term.length === 1 && CJK_CHAR.test(term) && sentence.includes(term) ? 1 : 0);
+        // A term found only in the section heading still says what the sentence is about, at a discount.
+        let weight = 1;
+        if (!occurrences && headingTokens.length && conceptOccurrences(headingTokens, term)) {
+          occurrences = 1;
+          weight = HEADING_MATCH_WEIGHT;
+        }
         if (!occurrences) continue;
         matchedTermCount += 1;
         const documentFrequency = frequencies.get(term) || 1;
         const inverseDocumentFrequency = Math.log((documentCount + 1) / (documentFrequency + 1)) + 1;
-        rawScore += Math.min(occurrences, 3) * inverseDocumentFrequency * (term.length > 6 ? 1.15 : 1);
-        if (canonicalConcept(term) !== term) rawScore += 1.2 * inverseDocumentFrequency;
+        rawScore += weight * Math.min(occurrences, 3) * inverseDocumentFrequency * (term.length > 6 ? 1.15 : 1);
+        if (canonicalConcept(term) !== term) rawScore += weight * 1.2 * inverseDocumentFrequency;
       }
       rawScore += phraseBonus(normalizedQuestion, sentence);
       if (sourceName.toLowerCase().includes(normalizedQuestion)) rawScore += 1;
       rawScore += entityBonus(entities, sentence, knownEntities.aliases);
       const vectorScore = cosineSimilarity(options.queryEmbedding, source.embedding);
-      const entityOnly = requireContentMatch && vectorScore < 0.72 && !contentTerms.some((term) => conceptOccurrences(tokens, term));
-      const queryCoverage = matchedTermCount / Math.max(terms.length, 1);
+      const entityOnly = !sectionMatch && requireContentMatch && vectorScore < 0.72 && !contentTerms.some((term) => conceptOccurrences(tokens, term));
+      const queryCoverage = sectionMatch ? 1 : matchedTermCount / Math.max(terms.length, 1);
       rawScore += vectorScore * 2.2 * (0.35 + queryCoverage * 0.65);
+      if (sectionMatch) rawScore = Math.max(rawScore, threshold * 1.6);
       rawScore *= provenanceWeight;
       const score = rawScore / Math.pow(Math.max(tokens.length, 8), 0.35);
-      if (rawScore > 0) candidates.push({ sentence, sourceName, score, rawScore, entityOnly, provenanceWeight, queryCoverage, vectorScore, position, sourceSentences });
+      if (rawScore > 0) candidates.push({ sentence, sourceName, score, rawScore, entityOnly, sectionKey: sectionMatch ? `${sourceName}\n${heading}` : "", provenanceWeight, queryCoverage, vectorScore, position, sourceSentences });
     }
   }
 
@@ -530,6 +558,11 @@ function retrieveEvidence(question, sources, options = {}) {
       knownEntities
     })
   );
+  // A section question is answered with that section, in document order.
+  if (best?.sectionKey) {
+    const section = candidates.filter((item) => item.sectionKey === best.sectionKey).sort((left, right) => left.position - right.position).slice(0, 4);
+    answerEvidence.splice(0, answerEvidence.length, ...section);
+  }
   const answerLead = answerEvidence[0] || best;
   // The model sees more than the sentences picked for the extractive answer:
   // the best-ranked passages, each with its neighbouring sentences, so it can
@@ -648,7 +681,9 @@ function applyGeneratedAnswer(result, generated, contextEvidence) {
     // keep confidence under the review-queue line so a human checks it.
     result.abstained = false;
     result.confidence = "68%";
-    result.evidence = contextEvidence.slice(0, 3).map((item) => ({ sentence: item.sentence, sourceName: item.sourceName }));
+    // Show what the model actually read: the passages, not just their lead sentences.
+    result.evidence = contextEvidence.slice(0, 4).map((item) => ({ sentence: item.sentence, passage: item.passage, sourceName: item.sourceName }));
+    result.trace.retainedEvidence = result.evidence.length;
     result.evidenceSource = result.evidence[0]?.sourceName;
     const sourceCount = new Set(result.evidence.map((item) => item.sourceName)).size;
     result.sources = `${sourceCount} ${sourceCount === 1 ? "source" : "sources"}`;

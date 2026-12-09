@@ -142,6 +142,9 @@ function localCsvAsTable(content) {
 function localSentences(content) {
   const instructionHeading = /^(response|answer|answering|assistant|bot|chatbot)\s+(policy|policies|instructions|rules|guidelines)$/i;
   const sentences = [];
+  // Parallel to `sentences`: the section heading each one sits under (see sentencesFor() on the server).
+  sentences.headings = [];
+  let currentHeading = "";
   let inInstructionSection = false;
   localLabelTableRows(localCsvAsTable(content)).split(/\n+/).forEach((rawLine) => {
     const line = rawLine.trim();
@@ -151,17 +154,22 @@ function localSentences(content) {
     const isDelimitedRow = /\t|^\||,\S/.test(line);
     const isHeading = /^#{1,6}\s/.test(line) || (!isDelimitedRow && !/[.!?:;。！？：；]$/.test(line) && !/\d/.test(line) && (localCjkChar.test(line) ? line.length <= 14 : line.split(/\s+/).length <= 6));
     if (!isBullet && isHeading) {
-      inInstructionSection = instructionHeading.test(line.replace(/^#+\s*/, "").replace(/[*_`#]+/g, "").trim());
+      currentHeading = line.replace(/^#+\s*/, "").replace(/[*_`#]+/g, "").trim();
+      inInstructionSection = instructionHeading.test(currentHeading);
       return;
     }
     if (inInstructionSection) return;
-    line.replace(/^[-•]\s*/, "").split(/(?<=[.!?])\s+|(?<=[。！？])/).map((sentence) => sentence.trim()).filter(Boolean).forEach((sentence) => sentences.push(sentence));
+    line.replace(/^[-•]\s*/, "").split(/(?<=[.!?])\s+|(?<=[。！？])/).map((sentence) => sentence.trim()).filter(Boolean).forEach((sentence) => {
+      sentences.push(sentence);
+      sentences.headings.push(currentHeading);
+    });
   });
   return sentences;
 }
 
 // Overview questions ("who is Alex") may be answered from any sentence about the subject.
 const localGenericQuestionTerms = new Set(["use", "mean", "know", "say", "describe", "explain"]);
+const localDocumentWords = new Set(["summarize", "summarise", "summary", "overview", "rule", "policy", "polici", "guideline", "section", "part", "detail", "information", "info", "say", "tell", "about", "document", "handbook", "manual", "describe", "explain", "cover", "list"]);
 const localSynthesisIntent = /\b(who is|tell me about|background|experience|career|current|now|today|job|working|role|position|what did .* (build|do|achieve)|what .* (build|achieve)|what roles|what technologies|how did)\b/i;
 
 function findTextEvidenceList(question, sources = state.sources) {
@@ -176,16 +184,28 @@ function findTextEvidenceList(question, sources = state.sources) {
   const matches = [];
   sources.forEach((source) => {
     if (!source.content) return;
-    localSentences(source.content).forEach((sentence) => {
+    const sourceSentences = localSentences(source.content);
+    const sourceNameTokens = new Set(localWordTokens(source.name || "").map(localStem));
+    // Mirrors the section match in api/retrieve.js: a question whose topic is a heading is answered by that section.
+    const topicTerms = terms.filter((term) => !localDocumentWords.has(term) && !sourceNameTokens.has(term));
+    sourceSentences.forEach((sentence, position) => {
       const normalized = sentence.toLowerCase();
+      // A term found only in the section heading counts at a discount (mirrors the server).
+      const headingTokens = new Set(localWordTokens(sourceSentences.headings[position] || "").map(localStem));
+      const matchesHeading = (term) => headingTokens.size > 0 && [term, ...(localConceptVariants[term] || []).map(localStem)].some((variant) => headingTokens.has(variant));
       const normalizedStems = localWordTokens(normalized).map(localStem);
       const normalizedTokens = new Set(normalizedStems);
       // A lone CJK character left over from a question ("天") is matched in the text itself.
       const matchesTerm = (term) => [term, ...(localConceptVariants[term] || []).map(localStem)].some((variant) => normalizedTokens.has(variant))
         || (term.length === 1 && localCjkChar.test(term) && normalized.includes(term));
+      const sectionMatch = headingTokens.size > 0 && topicTerms.length > 0 && topicTerms.every(matchesHeading);
+      if (sectionMatch) {
+        matches.push({ score: 10 - position / 1000, sentence, source, section: true });
+        return;
+      }
       if (requireContentMatch && !contentTerms.some(matchesTerm)) return;
       const totalScore = terms.reduce((total, term) => {
-        return total + (matchesTerm(term) ? 1 : 0);
+        return total + (matchesTerm(term) ? 1 : matchesHeading(term) ? 0.6 : 0);
       }, 0)
         + entityTerms.reduce((bonus, entity) => bonus + (localMentions(entity, sentence) ? 1 : 0), 0);
       const score = totalScore;
@@ -196,7 +216,7 @@ function findTextEvidenceList(question, sources = state.sources) {
   return matches
     .sort((left, right) => right.score - left.score)
     .filter((match) => match.score >= minimumScore)
-    .slice(0, 3);
+    .slice(0, 4);
 }
 
 function findTextEvidence(question, sources = state.sources) {
@@ -227,8 +247,10 @@ function answerFor(question, sources = state.sources) {
     const scopedMatches = requestedEntities.length
       ? matches.filter((item) => requestedEntities.some((entity) => localMentions(entity, item.sentence) || localMentions(entity, item.source.name)))
       : matches;
+    // A section question (see findTextEvidenceList) is answered with the section's sentences, in order.
+    const sectionMatches = matches.filter((item) => item.section);
     const answerEvidence = dedupeLocalEvidence(
-      wantsSynthesis ? (scopedMatches.length ? scopedMatches : matches).slice(0, 3) : [evidence]
+      evidence.section ? sectionMatches.slice(0, 4) : wantsSynthesis ? (scopedMatches.length ? scopedMatches : matches).slice(0, 3) : [evidence]
     );
     const answerText = answerEvidence.length > 1
       ? `${/[\u4e00-\u9fff]/.test(question) ? "要点：" : "Key findings: "}${answerEvidence.map((item) => item.sentence.trim()).join(" • ")}`
@@ -341,7 +363,8 @@ function renderTraceEvidence(answer) {
   evidence.forEach((item) => {
     const source = state.sources.find((candidate) => candidate.name === item.sourceName);
     const type = String(source?.type || "TXT").slice(0, 4).toLowerCase();
-    const excerpt = String(item.sentence || "").replace(/\s+/g, " ").trim().slice(0, 110);
+    const shown = String(item.passage || item.sentence || "").replace(/\s+/g, " ").trim();
+    const excerpt = shown.slice(0, 260);
     const row = document.createElement("div");
     row.className = "evidence-item";
     if (source) {
@@ -353,7 +376,7 @@ function renderTraceEvidence(answer) {
       row.addEventListener("click", open);
       row.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } });
     }
-    row.innerHTML = `<div class="source-icon ${escapeHtml(type)}">${escapeHtml(type.toUpperCase())}</div><div><b>${escapeHtml(item.sourceName)}</b><small>${escapeHtml(excerpt)}${item.sentence?.length > 110 ? "…" : ""}</small></div>`;
+    row.innerHTML = `<div class="source-icon ${escapeHtml(type)}">${escapeHtml(type.toUpperCase())}</div><div><b>${escapeHtml(item.sourceName)}</b><small>${escapeHtml(excerpt)}${shown.length > 260 ? "…" : ""}</small></div>`;
     evidenceSection.insertBefore(row, action || null);
   });
 }
@@ -394,7 +417,9 @@ function updateTrace(answer) {
           : " · lexical only";
     timelineDetails[2].textContent = retainedEvidence === undefined
       ? `Ranked by term, concept and entity match${vectorStatus}`
-      : `${retainedEvidence} evidence items · top score ${retrievalTrace.topScore || 0}${vectorStatus}`;
+      : retrievalTrace.generation?.verdict === "answered-from-weak-retrieval"
+        ? `${retainedEvidence} passage${retainedEvidence === 1 ? "" : "s"} given to the model · none strong enough to quote on its own${vectorStatus}`
+        : `${retainedEvidence} evidence item${retainedEvidence === 1 ? "" : "s"} · top score ${retrievalTrace.topScore || 0}${vectorStatus}`;
   }
   if (timelineDetails[3]) {
     const generation = answer.trace?.generation || {};
