@@ -87,6 +87,7 @@ function normalizeWorkspaceBackup(imported) {
     detail: String(source?.detail || "Imported from workspace backup").slice(0, 240),
     content: typeof source?.content === "string" ? source.content.slice(0, 200000) : "",
     addedAt: Number.isFinite(Date.parse(source?.addedAt)) ? String(source.addedAt) : "",
+    paused: Boolean(source?.paused),
     persistedInDb: false,
     context: {
       owner: String(source?.context?.owner || "Workspace owner").slice(0, 120),
@@ -151,7 +152,9 @@ function normalizeWorkspaceBackup(imported) {
       serverRetrieval: settings.serverRetrieval !== false,
       guardrailMode: ["log-only", "enforce"].includes(settings.guardrailMode) ? settings.guardrailMode : "enforce",
       piiRedaction: settings.piiRedaction !== false,
-      useGptOss: settings.useGptOss !== false
+      useGptOss: settings.useGptOss !== false,
+      answerStyle: ["concise", "detailed", "bullets"].includes(settings.answerStyle) ? settings.answerStyle : "concise",
+      answerLanguage: ["auto", "en", "zh"].includes(settings.answerLanguage) ? settings.answerLanguage : "auto"
     }
   };
 }

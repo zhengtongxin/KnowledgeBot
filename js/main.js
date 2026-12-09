@@ -196,7 +196,11 @@ function setupInteractions() {
   });
   $("#chat-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    if (event.currentTarget.dataset.busy === "true") return;
+    if (event.currentTarget.dataset.busy === "true") {
+      // Clicking the button while a question is in flight stops it; Enter does nothing.
+      if (event.submitter?.classList.contains("send-button")) stopPendingQuestion();
+      return;
+    }
     const input = $("#chat-input");
     handleQuestion(input.value);
     input.value = "";
@@ -218,6 +222,13 @@ function setupInteractions() {
     event.preventDefault();
     event.currentTarget.value = last.text;
     resizeChatInput();
+  });
+  // "?" lists the keyboard shortcuts.
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "?" || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.target.closest?.("input, textarea, select, [contenteditable]") || $(".modal-backdrop:not(.hidden), .confirm-backdrop, .search-backdrop")) return;
+    event.preventDefault();
+    openShortcutHelp();
   });
   // "/" jumps to the question box from anywhere outside a text field.
   document.addEventListener("keydown", (event) => {
@@ -284,6 +295,18 @@ function setupInteractions() {
     if (quick === "sample") loadSampleSource();
   });
   $("#source-list").addEventListener("click", (event) => {
+    const pauseButton = event.target.closest("[data-source-pause]");
+    if (pauseButton) {
+      const target = state.sources.find((item) => item.id === pauseButton.dataset.sourcePause);
+      if (!target) return;
+      target.paused = !target.paused;
+      saveState();
+      renderSources();
+      renderLiveData();
+      updateSuggestions();
+      showToast(target.paused ? `${target.name} paused · it will not be used for answers` : `${target.name} resumed`);
+      return;
+    }
     const viewButton = event.target.closest("[data-view-source-id]");
     if (viewButton) {
       openSourceViewer(viewButton.dataset.viewSourceId);
@@ -386,10 +409,18 @@ async function addUploadedFiles(files) {
       if (type === "DOCX") content = await extractDocxText(file);
       else if (type === "PDF") {
         showToast(`Reading ${file.name}…`);
-        content = (await extractPdfText(file)).text;
+        const pdf = await extractPdfText(file);
+        content = pdf.text;
+        if (pdf.truncated) problems.push(`${file.name} is long: only its first 200,000 characters are searchable`);
       } else if (type === "TXT") content = /\.html?$/i.test(file.name) || file.type === "text/html" ? htmlToText(await file.text()) : await file.text();
     } catch (error) {
       problems.push(`${file.name} was not added: ${error.message}`);
+      continue;
+    }
+    // The same text under another name would only produce duplicate evidence.
+    const twin = content.trim() && state.sources.find((source) => source.content && source.content.trim() === content.trim().slice(0, 200000));
+    if (twin) {
+      problems.push(`${file.name} has the same text as ${twin.name} and was not added again`);
       continue;
     }
     addSource(file.name, type, content);

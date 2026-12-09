@@ -67,6 +67,7 @@ function addSource(name, type = "PDF", content = "") {
   row.innerHTML = `<div class="source-icon ${escapeHtml(type.toLowerCase())}">${escapeHtml(type)}</div><div><button type="button" class="source-name" data-view-source-id="${escapeHtml(source.id)}" title="View extracted text">${escapeHtml(name)}</button><small>${escapeHtml(source.detail)}</small></div><span class="badge ${wordCount ? "success" : "warning"}">${escapeHtml(source.status)}</span><button class="source-delete" data-source-id="${escapeHtml(source.id)}" aria-label="Delete ${escapeHtml(name)}">×</button>`;
   list.prepend(row);
   addSourceContextButton(row, source);
+    addSourcePauseButton(row, source);
   renderLiveData();
   updateSuggestions();
   renderSourceHealth();
@@ -82,6 +83,7 @@ function renderSources() {
     row.innerHTML = `<div class="source-icon ${escapeHtml(source.type.toLowerCase())}">${escapeHtml(source.type)}</div><div><button type="button" class="source-name" data-view-source-id="${escapeHtml(source.id)}" title="View extracted text">${escapeHtml(source.name)}</button><small>${escapeHtml(source.detail)}</small></div><span class="badge ${source.status === "Indexed" ? "success" : "warning"}">${escapeHtml(source.status)}</span><button class="source-delete" data-source-id="${escapeHtml(source.id)}" aria-label="Delete ${escapeHtml(source.name)}">×</button>`;
     list.prepend(row);
     addSourceContextButton(row, source);
+    addSourcePauseButton(row, source);
   });
   renderLiveData();
 }
@@ -112,6 +114,38 @@ function renderSourceHealth() {
   const score = contexts.length ? Math.round((complete / contexts.length) * 100) : 100;
   const missingReview = contexts.filter((context) => !context.reviewDate).length;
   panel.innerHTML = `<div class="panel-header"><div><h2>Source records</h2><p>Sources with an authority level and review date are ranked more reliably. This shows how many are fully described.</p></div><strong class="health-score">${score}%</strong></div><div class="health-bar"><span style="width:${score}%"></span></div><div class="health-foot"><span>${complete}/${contexts.length || 0} sources fully attributed</span><span>${missingReview} review dates missing</span></div>`;
+}
+
+// Pause keeps a source in the workspace but out of answers; useful for comparing with and without it.
+function addSourcePauseButton(row, source) {
+  if (!String(source.content || "").trim()) return;
+  const button = document.createElement("button");
+  button.className = "source-context-button source-pause-button";
+  button.dataset.sourcePause = source.id;
+  button.setAttribute("aria-pressed", String(Boolean(source.paused)));
+  button.setAttribute("aria-label", `${source.paused ? "Resume" : "Pause"} ${source.name}`);
+  button.title = source.paused ? "Resume: use this source for answers again" : "Pause: keep this source but do not answer from it";
+  button.textContent = source.paused ? "▶" : "⏸";
+  row.querySelector(".source-context-button")?.insertAdjacentElement("beforebegin", button) || row.appendChild(button);
+  row.classList.toggle("paused", Boolean(source.paused));
+  if (source.paused) {
+    const badge = row.querySelector(".badge");
+    if (badge) { badge.textContent = "Paused"; badge.className = "badge warning"; }
+  }
+}
+
+function openShortcutHelp() {
+  if ($("#shortcut-backdrop")) return;
+  const backdrop = document.createElement("div");
+  backdrop.className = "confirm-backdrop";
+  backdrop.id = "shortcut-backdrop";
+  const rows = [["/", "Jump to the question box"], ["Enter", "Send the question"], ["Shift + Enter", "New line in the question"], ["↑", "Bring back your last question (empty box)"], ["Ctrl / ⌘ + K", "Search pages, actions and sources"], ["Esc", "Close a dialog"], ["?", "Show this list"]];
+  backdrop.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="shortcut-title"><button type="button" class="modal-close" data-close-shortcuts aria-label="Close">×</button><div class="eyebrow">Keyboard</div><h2 id="shortcut-title">Shortcuts</h2><dl class="shortcut-list">${rows.map(([key, label]) => `<div><dt><kbd>${escapeHtml(key)}</kbd></dt><dd>${escapeHtml(label)}</dd></div>`).join("")}</dl></div>`;
+  document.body.appendChild(backdrop);
+  trapFocus(backdrop);
+  backdrop.addEventListener("click", (event) => {
+    if (event.target === backdrop || event.target.closest("[data-close-shortcuts]")) backdrop.remove();
+  });
 }
 
 function addSourceContextButton(row, source) {
@@ -170,7 +204,11 @@ function openPasteText() {
   trapFocus(backdrop);
   $("#paste-name", backdrop).focus();
   backdrop.addEventListener("click", (event) => {
-    if (event.target === backdrop || event.target.closest("[data-close-paste]")) backdrop.remove();
+    const viaButton = event.target.closest("[data-close-paste]");
+    if (event.target !== backdrop && !viaButton) return;
+    // A stray click outside must not throw away text that took effort to paste or type.
+    if (!viaButton && $("#paste-content", backdrop).value.trim()) return;
+    backdrop.remove();
   });
   $("form", backdrop).addEventListener("submit", (event) => {
     event.preventDefault();
@@ -206,7 +244,7 @@ function openSourceViewer(sourceId, find = "") {
   const backdrop = document.createElement("div");
   backdrop.className = "search-backdrop";
   backdrop.id = "source-viewer-backdrop";
-  backdrop.innerHTML = `<div class="source-viewer-dialog" role="dialog" aria-modal="true" aria-labelledby="source-viewer-title"><button type="button" class="modal-close" data-close-source-viewer aria-label="Close">×</button><div class="eyebrow">Knowledge source</div><h2 id="source-viewer-title">${escapeHtml(source.name)}</h2><p>${source.content ? `The text the assistant searches for this source · ${countWords(source.content).toLocaleString()} words.` : "No text was extracted from this source, so it cannot be searched."}</p><input class="source-find" id="source-find" type="search" placeholder="Find in this source" aria-label="Find in this source" /><pre class="source-preview" id="source-preview" tabindex="0" aria-label="Source text">${escapeHtml(source.content || "No text content.")}</pre><div class="confirm-actions"><button class="secondary-button" data-close-source-viewer>Close</button><button class="primary-button" data-copy-source>Copy source text</button></div></div>`;
+  backdrop.innerHTML = `<div class="source-viewer-dialog" role="dialog" aria-modal="true" aria-labelledby="source-viewer-title"><button type="button" class="modal-close" data-close-source-viewer aria-label="Close">×</button><div class="eyebrow">Knowledge source</div><h2 id="source-viewer-title">${escapeHtml(source.name)}</h2><p>${source.content ? `The text the assistant searches for this source · ${countWords(source.content).toLocaleString()} words.` : "No text was extracted from this source, so it cannot be searched."}</p><input class="source-find" id="source-find" type="search" placeholder="Find in this source" aria-label="Find in this source" /><pre class="source-preview" id="source-preview" tabindex="0" aria-label="Source text">${escapeHtml(source.content || "No text content.")}</pre><div class="confirm-actions"><button class="secondary-button" data-close-source-viewer>Close</button><button class="primary-button" data-copy-source>Copy source text</button><button type="button" class="secondary-button compact" data-download-source>Download .txt</button></div></div>`;
   document.body.appendChild(backdrop);
   trapFocus(backdrop);
   // Highlight matches as you type; the text is escaped before any markup is added.
@@ -237,6 +275,7 @@ function openSourceViewer(sourceId, find = "") {
   }
   backdrop.addEventListener("click", async (event) => {
     if (event.target === backdrop || event.target.closest("[data-close-source-viewer]")) backdrop.remove();
+    if (event.target.closest("[data-download-source]")) downloadFile(`${source.name.replace(/\.[a-z0-9]{1,5}$/i, "")}.txt`, source.content || "", "text/plain");
     if (event.target.closest("[data-copy-source]")) {
       await navigator.clipboard?.writeText(source.content || "");
       showToast("Source text copied");
@@ -657,13 +696,13 @@ function renderLiveData() {
 async function answerForEvaluation(question) {
   if (state.settings.serverRetrieval !== false && navigator.onLine !== false) {
     try {
-      const remote = await requestServerAnswer(question, `eval-${Date.now().toString(36)}`, 28000, state.sources, []);
+      const remote = await requestServerAnswer(question, `eval-${Date.now().toString(36)}`, 28000, state.sources.filter((source) => !source.paused), []);
       return { ...remote, via: "server" };
     } catch {
       // fall through to the browser
     }
   }
-  return { ...answerFor(question, state.sources), via: "browser" };
+  return { ...answerFor(question, state.sources.filter((source) => !source.paused)), via: "browser" };
 }
 
 let evaluationRunning = false;

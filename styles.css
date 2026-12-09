@@ -1018,3 +1018,13 @@ textarea:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
 .golden-add input, .golden-add select { padding: 9px 12px; border: 1px solid var(--line-strong); border-radius: 9px; color: var(--text); background: rgba(4, 14, 25, .45); font-size: 12.5px; }
 .golden-row small.golden-answer { color: var(--muted); font-style: italic; }
 button:disabled { cursor: progress; opacity: .7; }
+
+/* Paused sources, shortcut list, stop button */
+.source-row.paused .source-name, .source-row.paused small { opacity: .6; }
+.source-pause-button { font-size: 11px; }
+.shortcut-list { margin: 18px 0 0; display: grid; gap: 10px; }
+.shortcut-list > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.shortcut-list dt, .shortcut-list dd { margin: 0; }
+.shortcut-list dd { color: var(--muted); font-size: 13px; text-align: right; }
+kbd { display: inline-block; padding: 3px 8px; border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 6px; color: var(--text); background: rgba(4, 14, 25, .5); font: 600 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
+#chat-form[data-busy="true"] .send-button { background: var(--orange); }

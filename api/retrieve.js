@@ -850,7 +850,9 @@ async function handler(request, response) {
         question,
         evidence: contextEvidence,
         trace: result.trace,
-        messages: sanitizedMessages
+        messages: sanitizedMessages,
+        style: ["concise", "detailed", "bullets"].includes(body.answer?.style) ? body.answer.style : "concise",
+        language: ["auto", "en", "zh"].includes(body.answer?.language) ? body.answer.language : "auto"
       });
       if (generated?.text) {
         const pronounFix = hasUnsupportedGenderedPronouns(generated.text, contextEvidence);

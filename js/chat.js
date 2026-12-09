@@ -41,6 +41,7 @@ function serverFailureMode(error) {
 
 async function requestServerAnswer(question, traceId, timeoutMs = 28000, sources = state.sources, messages = state.messages) {
   const controller = new AbortController();
+  if (messages === state.messages) state.pendingController = controller;
   const timeout = new Promise((_, reject) => {
     const timer = setTimeout(() => {
       controller.abort();
@@ -55,6 +56,7 @@ async function requestServerAnswer(question, traceId, timeoutMs = 28000, sources
     profile: state.profile,
     topK: state.settings.topK,
     traceId,
+    answer: { style: state.settings.answerStyle || "concise", language: state.settings.answerLanguage || "auto" },
     policy: {
       mode: state.settings.guardrailMode,
       piiRedaction: state.settings.piiRedaction,
@@ -80,23 +82,40 @@ async function requestServerAnswer(question, traceId, timeoutMs = 28000, sources
   return { ...remote, text: remote.text || remote.answer, traceId: remote.traceId || traceId, retrievalMode: trimmed ? "server (sources trimmed to fit)" : "server" };
 }
 
+function stopPendingQuestion() {
+  if (!state.pendingController) return;
+  state.stopRequested = true;
+  state.pendingController.abort();
+}
+
 async function handleQuestion(question) {
   const clean = question.trim();
   if (!clean) return;
-  if (!state.sources.some((source) => String(source.content || "").trim())) {
+  if (!state.sources.some((source) => !source.paused && String(source.content || "").trim())) {
     // Nothing to answer from: say so instead of recording an empty abstention.
     renderMessage("user", clean, "", { at: new Date().toISOString() });
-    renderMessage("bot", "This workspace has no searchable sources yet. Open Knowledge to upload a file, paste text, or load the sample handbook, then ask again.", "no sources");
+    renderMessage("bot", state.sources.some((source) => source.paused) ? "Every searchable source in this workspace is paused. Resume one in Knowledge, then ask again." : "This workspace has no searchable sources yet. Open Knowledge to upload a file, paste text, or load the sample handbook, then ask again.", "no sources");
     return;
   }
   const queryId = ++state.querySequence;
   const submitButton = $(".send-button");
   const chatForm = $("#chat-form");
   if (submitButton) {
-    submitButton.disabled = true;
-    submitButton.textContent = "…";
-    submitButton.setAttribute("aria-label", "Retrieving answer");
+    // While a question is in flight the button stops it instead of sending another.
+    submitButton.textContent = "■";
+    submitButton.setAttribute("aria-label", "Stop this question");
+    submitButton.title = "Stop";
   }
+  state.stopRequested = false;
+  const restoreComposer = () => {
+    if (submitButton) {
+      submitButton.textContent = "↑";
+      submitButton.setAttribute("aria-label", "Send question");
+      submitButton.title = "";
+    }
+    chatForm.dataset.busy = "false";
+    state.pendingController = null;
+  };
   chatForm.dataset.busy = "true";
   const askedAt = new Date().toISOString();
   renderMessage("user", clean, "", { at: askedAt });
@@ -107,9 +126,9 @@ async function handleQuestion(question) {
   $("#chat-messages").scrollTop = $("#chat-messages").scrollHeight;
   const traceId = globalThis.crypto?.randomUUID?.() || `kb_${Date.now().toString(36)}`;
   const activeBot = state.bots.find((bot) => bot.id === state.activeBotId);
-  const scopedSources = Array.isArray(activeBot?.sourceIds)
+  const scopedSources = (Array.isArray(activeBot?.sourceIds)
     ? state.sources.filter((source) => activeBot.sourceIds.includes(source.id))
-    : state.sources;
+    : state.sources).filter((source) => !source.paused);
   const conversationQuestions = state.messages.filter((message) => message.role === "user").slice(-2).map((message) => message.text);
   // Answer this question on its own; fall back to earlier turns only for a
   // follow-up that cannot be answered alone (mirrors api/retrieve.js).
@@ -129,6 +148,13 @@ async function handleQuestion(question) {
     try {
       answer = await requestServerAnswer(clean, traceId, 28000, scopedSources, state.messages);
     } catch (error) {
+      if (state.stopRequested) {
+        // Stopped by the person: no answer, no trace, nothing saved.
+        loading.remove();
+        renderMessage("bot", "Stopped before an answer arrived.", "stopped");
+        restoreComposer();
+        return;
+      }
       answer = localAnswer();
       answer.traceId = traceId;
       answer.retrievalMode = serverFailureMode(error);
@@ -165,12 +191,9 @@ async function handleQuestion(question) {
       updateTrace(answer);
       renderLiveData();
       showToast(answer.abstained ? "Trace saved · insufficient evidence" : "Trace saved · answer grounded");
-      if (submitButton) {
-        submitButton.disabled = false;
-        submitButton.textContent = "↑";
-        submitButton.setAttribute("aria-label", "Send question");
-      }
-      chatForm.dataset.busy = "false";
+      restoreComposer();
+      // Ready for the next question without reaching for the mouse.
+      if (document.activeElement === document.body || document.activeElement === submitButton) $("#chat-input")?.focus({ preventScroll: true });
     }
   }, 160);
 }
@@ -346,7 +369,7 @@ function openSettings() {
   const backdrop = document.createElement("div");
   backdrop.className = "search-backdrop";
   backdrop.id = "settings-backdrop";
-  backdrop.innerHTML = `<div class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title"><button type="button" class="modal-close" data-close-settings aria-label="Close">×</button><div class="eyebrow">Settings</div><h2 id="settings-title">How questions are answered</h2><p>These apply to this workspace and are saved in this browser.</p><div class="settings-form"><label class="setting-row"><span><b>Passages considered</b><small>How many top-ranked passages are kept for each question.</small></span><select id="setting-topk"><option value="12">12 · faster</option><option value="24">24 · default</option><option value="48">48 · broader</option></select></label><label class="toggle-row"><span><b>Use the server</b><small>Sends the question and the sources in scope to the server for ranking and model answers. Off: everything runs in this browser with keyword matching.</small></span><input id="setting-server-retrieval" type="checkbox" /></label><label class="toggle-row"><span><b>Model-written answers</b><small id="setting-model-status">Checking whether a model is configured…</small></span><input id="setting-use-gptoss" type="checkbox" /></label><label class="toggle-row"><span><b>Redact personal data</b><small>Masks emails, phone numbers, IDs and secrets in the question and sources before they are searched.</small></span><input id="setting-pii-redaction" type="checkbox" /></label><label class="setting-row"><span><b>Redaction mode</b><small>Log only counts what would be masked without changing the text.</small></span><select id="setting-guardrail-mode"><option value="enforce">Mask</option><option value="log-only">Log only</option></select></label></div><button type="button" class="primary-button full" data-save-settings>Save settings →</button><div class="settings-data"><b>Workspace data</b><div class="storage-usage" id="storage-usage">Calculating local storage usage…</div><div class="settings-data-actions"><button type="button" class="secondary-button compact" data-export-workspace>Export backup</button><button type="button" class="secondary-button compact" data-import-workspace>Import backup</button><button type="button" class="danger-button compact" data-clear-local>Clear all local data</button></div><input id="workspace-import" type="file" accept="application/json,.json" hidden /></div></div>`;
+  backdrop.innerHTML = `<div class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title"><button type="button" class="modal-close" data-close-settings aria-label="Close">×</button><div class="eyebrow">Settings</div><h2 id="settings-title">How questions are answered</h2><p>These apply to this workspace and are saved in this browser.</p><div class="settings-form"><label class="setting-row"><span><b>Passages considered</b><small>How many top-ranked passages are kept for each question.</small></span><select id="setting-topk"><option value="12">12 · faster</option><option value="24">24 · default</option><option value="48">48 · broader</option></select></label><label class="toggle-row"><span><b>Use the server</b><small>Sends the question and the sources in scope to the server for ranking and model answers. Off: everything runs in this browser with keyword matching.</small></span><input id="setting-server-retrieval" type="checkbox" /></label><label class="toggle-row"><span><b>Model-written answers</b><small id="setting-model-status">Checking whether a model is configured…</small></span><input id="setting-use-gptoss" type="checkbox" /></label><label class="setting-row"><span><b>Answer style</b><small>How model-written answers are shaped. Quoted answers are not affected.</small></span><select id="setting-answer-style"><option value="concise">Concise</option><option value="detailed">Detailed</option><option value="bullets">Bulleted list</option></select></label><label class="setting-row"><span><b>Answer language</b><small>Auto follows the language of each question.</small></span><select id="setting-answer-language"><option value="auto">Auto</option><option value="en">English</option><option value="zh">中文</option></select></label><label class="toggle-row"><span><b>Redact personal data</b><small>Masks emails, phone numbers, IDs and secrets in the question and sources before they are searched.</small></span><input id="setting-pii-redaction" type="checkbox" /></label><label class="setting-row"><span><b>Redaction mode</b><small>Log only counts what would be masked without changing the text.</small></span><select id="setting-guardrail-mode"><option value="enforce">Mask</option><option value="log-only">Log only</option></select></label></div><button type="button" class="primary-button full" data-save-settings>Save settings →</button><div class="settings-data"><b>Workspace data</b><div class="storage-usage" id="storage-usage">Calculating local storage usage…</div><div class="settings-data-actions"><button type="button" class="secondary-button compact" data-export-workspace>Export backup</button><button type="button" class="secondary-button compact" data-import-workspace>Import backup</button><button type="button" class="danger-button compact" data-clear-local>Clear all local data</button></div><input id="workspace-import" type="file" accept="application/json,.json" hidden /></div></div>`;
   document.body.appendChild(backdrop);
   trapFocus(backdrop);
   updateFormMetadata();
@@ -356,6 +379,8 @@ function openSettings() {
   $("#setting-guardrail-mode", backdrop).value = state.settings.guardrailMode || "enforce";
   $("#setting-pii-redaction", backdrop).checked = state.settings.piiRedaction !== false;
   $("#setting-use-gptoss", backdrop).checked = state.settings.useGptOss !== false;
+  $("#setting-answer-style", backdrop).value = state.settings.answerStyle || "concise";
+  $("#setting-answer-language", backdrop).value = state.settings.answerLanguage || "auto";
   updateStorageUsage($("#storage-usage", backdrop));
   // Say whether a model is actually available instead of implying one is.
   const modelStatus = $("#setting-model-status", backdrop);
@@ -377,7 +402,9 @@ function openSettings() {
         serverRetrieval: $("#setting-server-retrieval", backdrop).checked,
         guardrailMode: $("#setting-guardrail-mode", backdrop).value,
         piiRedaction: $("#setting-pii-redaction", backdrop).checked,
-        useGptOss: $("#setting-use-gptoss", backdrop).checked
+        useGptOss: $("#setting-use-gptoss", backdrop).checked,
+        answerStyle: $("#setting-answer-style", backdrop).value,
+        answerLanguage: $("#setting-answer-language", backdrop).value
       };
       saveState();
       backdrop.remove();

@@ -59,7 +59,7 @@ assert.ok(app.includes('workspaceSwitcher.title = "Switch workspace"'), "Missing
 assert.ok(app.includes('architectureMap.setAttribute("role", "region")'), "Missing architecture map keyboard access");
 assert.ok(app.includes("function setDocumentTab"), "Missing deep-linked documentation tabs");
 assert.ok(app.includes("function syncSourceFilter"), "Missing URL-synced source filtering");
-assert.ok(app.includes('submitButton.disabled = true'), "Missing submit loading state");
+assert.ok(app.includes('submitButton.setAttribute("aria-label", "Stop this question")'), "Missing in-flight state on the send button");
 assert.ok(app.includes("syncSourceFilter(input.value, false)"), "Missing history-safe filter updates");
 assert.ok(app.includes('link.href = `#${item.dataset.searchRoute}`'), "Missing link-based command results");
 assert.ok(app.includes('["open-settings", "Retrieval settings"]'), "Missing explicit icon button labels");
